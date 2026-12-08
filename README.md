@@ -14,10 +14,10 @@ A RESTful backend service and telemetry ingestion pipeline built to monitor real
 * **Battery Loop Simulation:** Integrated `simulate_bms.py` to test single- and multi-battery telemetry streams, threshold alerts, and fault recovery workflows.
 
 ## Visual Demo
-![BMS Live Dashboard](screenshots/dashboard.png)
+![BMS Live Dashboard](battery_monitoring/screenshots/dashboard.png)
 *Live telemetry dashboard displaying battery SoC, cell voltages, and system status.*
 
-![API Telemetry Response](screenshots/api_response.png)
+![API Telemetry Response](battery_monitoring/screenshots/api_response.png)
 *Sample JSON payload served by the Django REST API.*
 
 ## Setup & Usage
