@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BMS - Dashboard</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <button class="sidebar-brand" type="button" data-route="dashboard" aria-label="Open battery dashboard">
+        <span class="brand-mark">B</span>
+      </button>
+      <nav class="sidebar-nav" aria-label="Primary navigation">
+        <button class="nav-item active" type="button" data-route="dashboard" title="Battery Dashboard">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13h8V3H3v10Zm0 8h8v-6H3v6Zm10 0h8V11h-8v10Zm0-18v6h8V3h-8Z"/></svg>
+          <span>Dashboard</span>
+        </button>
+        <button class="nav-item" type="button" data-route="users" id="usersNav" title="Users and Permissions" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 11c1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3 1.34 3 3 3ZM8 11c1.66 0 3-1.34 3-3S9.66 5 8 5 5 6.34 5 8s1.34 3 3 3Zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5C15 14.17 10.33 13 8 13Zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5Z"/></svg>
+          <span>Users</span>
+        </button>
+        <button class="nav-item" type="button" id="batteryTypesNav" title="Register Battery">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 3H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2Zm0 16H8V5h8v14ZM10 7h4v2h-4V7Zm0 4h4v2h-4v-2Zm0 4h4v2h-4v-2Z"/></svg>
+          <span>Register Battery</span>
+        </button>
+        <button class="nav-item" type="button" data-route="ai" title="AI Assistant">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 3H5a2 2 0 0 0-2 2v14l4-4h12a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2Zm-7 11.5c-1.38 0-2.5-1.12-2.5-2.5S10.62 9.5 12 9.5s2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5Zm5-7.5h-2V5h-2v2H9V5H7v2H5V5h14v2h-2Z"/></svg>
+          <span>AI Scratchpad</span>
+        </button>
+      </nav>
+      <button class="sidebar-profile" id="logoutBtn" type="button" title="Sign out">
+        <span class="profile-avatar" id="profileAvatar">U</span>
+        <span class="profile-label">Sign out</span>
+      </button>
+    </aside>
+
+    <main class="app-main">
+      <header class="workspace-header">
+        <div>
+          <p class="workspace-eyebrow" id="workspaceEyebrow">Battery monitoring</p>
+          <h1 id="workspaceTitle">Battery Dashboard</h1>
+        </div>
+        <div class="header-actions">
+          <div class="battery-picker" id="batteryPicker">
+            <label for="batterySelect">Selected battery</label>
+            <select id="batterySelect">
+              <option value="">Loading batteries...</option>
+            </select>
+          </div>
+          <div class="user-chip">
+            <span class="profile-avatar small" id="headerAvatar">U</span>
+            <div>
+              <strong id="userDisplay">User</strong>
+              <small id="roleDisplay">User</small>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <section class="workspace-page active" id="page-dashboard">
+        <section class="meta-bar" id="batteryMeta">
+          <span><strong>Model</strong><b>—</b></span>
+          <span><strong>Chemistry</strong><b>—</b></span>
+          <span><strong>Location</strong><b>—</b></span>
+          <span><strong>Status</strong><b>—</b></span>
+        </section>
+        <section class="kpi-grid">
+          <div class="kpi-card"><span>State of Charge</span><h3 id="kpiSoc">—</h3></div>
+          <div class="kpi-card"><span>Voltage</span><h3 id="kpiVoltage">—</h3></div>
+          <div class="kpi-card"><span>Current</span><h3 id="kpiCurrent">—</h3></div>
+          <div class="kpi-card"><span>Temperature</span><h3 id="kpiTemp">—</h3></div>
+        </section>
+        <section class="content-grid">
+          <div class="panel chart-panel">
+            <div class="panel-heading">
+              <div><h3>Telemetry Trends</h3><small>Voltage, SoC and temperature</small></div>
+              <span class="live-badge">Live</span>
+            </div>
+            <canvas id="telemetryChart" height="110"></canvas>
+          </div>
+          <div class="panel alert-panel">
+            <div class="panel-heading"><div><h3>Recent Alerts</h3><small>Latest system events</small></div></div>
+            <div class="table-wrapper">
+              <table>
+                <thead><tr><th>Severity</th><th>Alert</th><th>Status</th></tr></thead>
+                <tbody id="alertsTableBody"><tr><td colspan="3">No alerts recorded.</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+        <section class="panel">
+          <div class="panel-heading"><div><h3>Recent Battery Readings</h3><small>Latest telemetry records</small></div></div>
+          <div class="table-wrapper">
+            <table>
+              <thead><tr><th>Recorded At</th><th>Voltage (V)</th><th>Current (A)</th><th>Temp (°C)</th><th>SoC (%)</th><th>Power (kW)</th></tr></thead>
+              <tbody id="readingsTableBody"><tr><td colspan="6">Select a battery to view readings.</td></tr></tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+
+      <section class="workspace-page" id="page-users" hidden>
+        <section class="panel access-panel" id="adminPanel" hidden>
+          <div class="admin-panel-header">
+            <div><h3>User Access Management</h3><small>Create accounts, assign roles and control access.</small></div>
+          </div>
+          <form id="createUserForm" class="admin-user-form">
+            <input id="newUsername" type="text" placeholder="Username" required />
+            <input id="newEmail" type="email" placeholder="Email" />
+            <input id="newPassword" type="password" minlength="6" placeholder="Password" required />
+            <select id="newRole">
+              <option value="TECHNICIAN">Technician</option>
+              <option value="ENGINEER">Engineer</option>
+              <option value="ADMIN">Admin</option>
+            </select>
+            <button type="submit">Create user</button>
+          </form>
+          <p id="adminUserMessage" class="admin-user-message"></p>
+          <div class="table-wrapper">
+            <table>
+              <thead><tr><th>Username</th><th>Email</th><th>Role</th><th>Access</th><th>Action</th></tr></thead>
+              <tbody id="adminUsersBody"></tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+
+      <section class="workspace-page" id="page-ai" hidden>
+        <section class="ai-layout">
+          <div class="panel ai-chat">
+            <div class="panel-heading"><div><h3>AI Battery Assistant</h3><small>Scratch workspace for battery questions</small></div></div>
+            <div class="chat-transcript" id="chatTranscript">
+              <div class="chat-message assistant">Ask a question about telemetry, alerts or battery operating conditions.</div>
+            </div>
+            <form class="chat-composer" id="chatForm">
+              <textarea id="chatInput" rows="2" placeholder="Ask about the selected battery..." required></textarea>
+              <button type="submit">Send</button>
+            </form>
+          </div>
+          <aside class="panel ai-context">
+            <h3>Active Context</h3>
+            <dl>
+              <div><dt>Battery</dt><dd id="aiBatteryName">—</dd></div>
+              <div><dt>Location</dt><dd id="aiBatteryLocation">—</dd></div>
+              <div><dt>State</dt><dd id="aiBatteryStatus">—</dd></div>
+            </dl>
+          </aside>
+        </section>
+      </section>
+    </main>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
