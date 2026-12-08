@@ -1,0 +1,253 @@
+﻿@page "/history"
+@using Microsoft.AspNetCore.Authorization
+@using RideNow.Domain
+@using RideNow.Data
+@using Microsoft.EntityFrameworkCore
+@using System.Security.Claims
+@attribute [Authorize]
+@inject IDbContextFactory<RideNowContext> DbFactory
+@inject AuthenticationStateProvider AuthStateProvider
+
+<div class="container py-5" style="max-width: 900px;">
+    @* --- HEADER --- *@
+    <div class="d-flex align-items-center justify-content-between mb-4 animate__animated animate__fadeInDown">
+        <div>
+            <h2 class="fw-bold mb-0 text-dark">📜 Trip History</h2>
+            <p class="text-muted mb-0">Your past rides and actual payments.</p>
+        </div>
+        <div class="bg-white px-3 py-2 rounded-pill border shadow-sm">
+            <span class="fw-bold text-primary">@pastRides.Count</span> <span class="text-muted small">TOTAL TRIPS</span>
+        </div>
+    </div>
+
+    @if (isLoading)
+    {
+        <div class="text-center py-5">
+            <div class="spinner-border text-primary" role="status"></div>
+            <p class="mt-3 text-muted">Loading your journey...</p>
+        </div>
+    }
+    else if (pastRides.Count == 0)
+    {
+        <div class="text-center py-5 bg-light rounded-4 border border-light-subtle shadow-sm animate__animated animate__fadeIn">
+            <div class="display-1 text-muted opacity-25 mb-3">🚗</div>
+            <h4 class="text-muted fw-normal">No history found</h4>
+            <p class="text-muted small">You haven't completed any rides yet.</p>
+        </div>
+    }
+    else
+    {
+        <div class="list-group list-group-flush shadow-sm rounded-4 overflow-hidden animate__animated animate__fadeInUp">
+            @foreach (var ride in pastRides)
+            {
+                bool amIDriver = (ride.DriverId == currentUserId);
+                string statusColor = ride.Status == "Completed" ? "success" : (ride.Status == "Cancelled" ? "danger" : "secondary");
+                string statusIcon = ride.Status == "Completed" ? "bi-check-circle-fill" : (ride.Status == "Cancelled" ? "bi-x-circle-fill" : "bi-hourglass-split");
+
+                decimal finalPrice = ride.Price;
+                decimal discount = 0;
+
+                if (paymentMap.TryGetValue(ride.Id, out var payment))
+                {
+                    finalPrice = payment.Amount;
+                    discount = payment.Discount;
+                }
+
+                // 🟢 1. CONVERT TO SG TIME
+                var sgTime = ToSingaporeTime(ride.RequestTime);
+
+                <div class="list-group-item p-4 border-bottom bg-white hover-bg-light transition-all">
+                    <div class="row align-items-center g-3">
+
+                        @* 1. DATE & ROLE *@
+                        <div class="col-md-2 text-center text-md-start">
+                            @* 🟢 2. DISPLAY CONVERTED TIME *@
+                            <div class="fw-bold text-dark fs-5">@sgTime.ToString("MMM dd")</div>
+                            <div class="small text-muted mb-2">@sgTime.ToString("hh:mm tt")</div>
+
+                            @if (amIDriver)
+                            {
+                                <span class="badge bg-dark-subtle text-dark border border-dark-subtle rounded-pill px-2 py-1 small">
+                                    <i class="bi bi-steering-wheel me-1"></i> Driver
+                                </span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill px-2 py-1 small">
+                                    <i class="bi bi-person me-1"></i> Passenger
+                                </span>
+                            }
+                        </div>
+
+                        @* 2. ROUTE DETAILS *@
+                        <div class="col-md-6 border-start-md ps-md-4">
+                            <div class="d-flex mb-3">
+                                <div class="me-3 d-flex flex-column align-items-center">
+                                    <i class="bi bi-circle-fill text-success" style="font-size: 0.6rem; margin-top: 4px;"></i>
+                                    <div class="border-start border-2 my-1 h-100" style="border-color: #e9ecef;"></div>
+                                </div>
+                                <div>
+                                    <small class="text-muted d-block text-uppercase fw-bold" style="font-size: 0.65rem; letter-spacing: 0.5px;">Pickup</small>
+                                    <div class="text-dark fw-medium">@ride.PickupLocation</div>
+                                </div>
+                            </div>
+
+                            <div class="d-flex">
+                                <div class="me-3 d-flex flex-column align-items-center">
+                                    <i class="bi bi-circle-fill text-danger" style="font-size: 0.6rem;"></i>
+                                </div>
+                                <div>
+                                    <small class="text-muted d-block text-uppercase fw-bold" style="font-size: 0.65rem; letter-spacing: 0.5px;">Dropoff</small>
+                                    <div class="text-dark fw-medium">@ride.DropoffLocation</div>
+                                </div>
+                            </div>
+                        </div>
+
+                        @* 3. PRICE & STATUS *@
+                        <div class="col-md-4 text-center text-md-end border-start-md ps-md-4">
+                            <div class="d-flex flex-column align-items-center align-items-md-end">
+
+                                <div class="mb-1">
+                                    @if (discount > 0)
+                                    {
+                                        <span class="text-muted text-decoration-line-through me-2 small">$@ride.Price.ToString("0.00")</span>
+                                        <h3 class="fw-bold text-success d-inline mb-0">$@finalPrice.ToString("0.00")</h3>
+                                    }
+                                    else
+                                    {
+                                        <h3 class="fw-bold @(amIDriver ? "text-success" : "text-dark") mb-0">
+                                            $@finalPrice.ToString("0.00")
+                                        </h3>
+                                    }
+                                </div>
+
+                                <div class="mb-3 text-muted small">
+                                    @if (amIDriver)
+                                    {
+                                        <span>Passenger: <strong>@(userNames.ContainsKey(ride.CustomerId) ? userNames[ride.CustomerId] : "Unknown")</strong></span>
+                                    }
+                                    else
+                                    {
+                                        <span>Driver: <strong>@(ride.DriverId != null && userNames.ContainsKey(ride.DriverId) ? userNames[ride.DriverId] : "Searching...")</strong></span>
+                                    }
+                                </div>
+
+                                <span class="badge bg-@statusColor-subtle text-@statusColor border border-@statusColor-subtle rounded-pill px-3 py-2">
+                                    <i class="bi @statusIcon me-1"></i> @ride.Status
+                                </span>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+            }
+        </div>
+    }
+</div>
+
+<style>
+    .hover-bg-light:hover {
+        background-color: #f8f9fa !important;
+    }
+
+    .transition-all {
+        transition: background-color 0.2s ease;
+    }
+
+    .border-start-md {
+        border-left: none;
+    }
+
+    @@media (min-width: 768px) {
+        .border-start-md {
+            border-left: 1px solid #dee2e6;
+        }
+    }
+</style>
+
+@code {
+    private List<RideRequest> pastRides = new();
+    private Dictionary<string, string> userNames = new();
+    private Dictionary<int, RideNow.Domain.Payment> paymentMap = new();
+    private string? currentUserId;
+    private bool isLoading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        currentUserId = authState.User.FindFirst(c => c.Type == ClaimTypes.NameIdentifier)?.Value;
+
+        if (currentUserId != null)
+        {
+            await LoadData();
+        }
+        isLoading = false;
+    }
+
+    private async Task LoadData()
+    {
+        using var context = DbFactory.CreateDbContext();
+
+        pastRides = await context.RideRequests
+            .AsNoTracking()
+            .Where(r => (r.CustomerId == currentUserId || r.DriverId == currentUserId)
+                        && (r.Status == "Completed" || r.Status == "Cancelled"))
+            .OrderByDescending(r => r.RequestTime)
+            .ToListAsync();
+
+        if (!pastRides.Any()) return;
+
+        var rideIds = pastRides.Select(r => r.Id).ToList();
+        var payments = await context.Payments
+            .AsNoTracking()
+            .Where(p => rideIds.Contains(p.BookingId) && p.PaymentStatus == "Completed")
+            .ToListAsync();
+
+        paymentMap = payments.GroupBy(p => p.BookingId)
+                             .ToDictionary(g => g.Key, g => g.First());
+
+        var otherUserIds = new HashSet<string>();
+        foreach (var ride in pastRides)
+        {
+            if (ride.CustomerId != currentUserId) otherUserIds.Add(ride.CustomerId);
+            if (ride.DriverId != null && ride.DriverId != currentUserId) otherUserIds.Add(ride.DriverId);
+        }
+
+        if (otherUserIds.Any())
+        {
+            var users = await context.Users
+                .AsNoTracking()
+                .Where(u => otherUserIds.Contains(u.Id))
+                .Select(u => new { u.Id, FullName = u.FirstName + " " + u.LastName })
+                .ToListAsync();
+
+            userNames = users.ToDictionary(k => k.Id, v => v.FullName);
+        }
+    }
+
+    // 🟢 3. TIMEZONE HELPER
+    // This converts DB time (UTC) to Singapore Time (UTC+8)
+    private DateTime ToSingaporeTime(DateTime utcDate)
+    {
+        try
+        {
+            // Try Windows ID
+            var sgTimeZone = TimeZoneInfo.FindSystemTimeZoneById("Singapore Standard Time");
+            return TimeZoneInfo.ConvertTimeFromUtc(utcDate, sgTimeZone);
+        }
+        catch
+        {
+            // Fallback for Linux/Mac
+            try
+            {
+                var sgTimeZone = TimeZoneInfo.FindSystemTimeZoneById("Asia/Singapore");
+                return TimeZoneInfo.ConvertTimeFromUtc(utcDate, sgTimeZone);
+            }
+            catch
+            {
+                // Fallback: Just add 8 hours if timezone IDs fail
+                return utcDate.AddHours(8);
+            }
+        }
+    }
+}

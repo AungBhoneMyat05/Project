@@ -1,0 +1,151 @@
+﻿@page "/driver-reviews"
+@using Microsoft.EntityFrameworkCore
+@using RideNow.Domain
+@using RideNow.Data
+@using Microsoft.AspNetCore.Authorization
+@using System.Security.Claims
+
+@attribute [Authorize(Roles = "Driver, Admin")]
+@inject IDbContextFactory<RideNowContext> DbFactory
+@inject AuthenticationStateProvider AuthStateProvider
+
+<div class="container mt-4" style="max-width: 800px;">
+
+    <div class="card bg-dark text-white shadow mb-4 border-0">
+        <div class="card-body p-4 text-center">
+            <h2 class="mb-3">⭐ My Reputation</h2>
+
+            @if (isLoading)
+            {
+                <div class="spinner-border text-warning" role="status"></div>
+            }
+            else
+            {
+                <div class="row">
+                    <div class="col-6 border-end border-secondary">
+                        <div class="display-4 fw-bold text-warning">@averageRating.ToString("0.0")</div>
+                        <div class="small text-white-50">Average Rating</div>
+                    </div>
+                    <div class="col-6">
+                        <div class="display-4 fw-bold">@totalReviews</div>
+                        <div class="small text-white-50">Total Reviews</div>
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+
+    <h4 class="mb-3 text-secondary">Recent Feedback</h4>
+
+    @if (reviews.Count == 0 && !isLoading)
+    {
+        <div class="alert alert-light text-center py-5 shadow-sm">
+            <h5>No reviews yet 📭</h5>
+            <p class="text-muted">Complete more rides to get rated by passengers!</p>
+        </div>
+    }
+    else
+    {
+        <div class="row">
+            @foreach (var review in reviews)
+            {
+                <div class="col-12 mb-3">
+                    <div class="card border-0 shadow-sm h-100">
+                        <div class="card-body">
+                            <div class="d-flex justify-content-between align-items-start mb-2">
+                                <div>
+                                    @for (int i = 1; i <= 5; i++)
+                                    {
+                                        <span style="color: @(i <= review.Rating ? "#FFD700" : "#e4e5e9"); font-size: 1.2rem;">★</span>
+                                    }
+                                    <span class="fw-bold ms-2">@GetRatingText(review.Rating)</span>
+                                </div>
+                                <small class="text-muted">@review.DateCreated.ToString("MMM dd, yyyy")</small>
+                            </div>
+
+                            @if (!string.IsNullOrEmpty(review.Comment))
+                            {
+                                <p class="card-text text-dark bg-light p-3 rounded fst-italic">
+                                    " @review.Comment "
+                                </p>
+                            }
+                            else
+                            {
+                                <p class="text-muted fst-italic small">(No comment provided)</p>
+                            }
+
+                            <div class="mt-3 pt-2 border-top">
+                                <small class="text-muted">
+                                    <i class="bi bi-geo-alt-fill me-1"></i> Trip:
+                                    <strong>@review.RouteSummary</strong>
+                                </small>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private List<DriverReviewDto> reviews = new();
+    private double averageRating = 0;
+    private int totalReviews = 0;
+    private bool isLoading = true;
+    private string? driverId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        driverId = authState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+        if (driverId != null)
+        {
+            await LoadReviews();
+        }
+        isLoading = false;
+    }
+
+    private async Task LoadReviews()
+    {
+        using var context = DbFactory.CreateDbContext();
+
+        // Query: Join Reviews with RideRequests to verify the driver
+        // We select only the fields we need into a DTO (Data Transfer Object)
+        var query = from r in context.Reviews
+                    join req in context.RideRequests on r.RideRequestId equals req.Id
+                    where req.DriverId == driverId // Only show reviews for THIS driver
+                    orderby r.DateCreated descending
+                    select new DriverReviewDto
+                    {
+                        Rating = r.Rating,
+                        Comment = r.Comment,
+                        DateCreated = r.DateCreated,
+                        RouteSummary = req.PickupLocation + " ➔ " + req.DropoffLocation
+                    };
+
+        reviews = await query.ToListAsync();
+
+        // Calculate Stats
+        if (reviews.Any())
+        {
+            totalReviews = reviews.Count;
+            averageRating = reviews.Average(r => r.Rating);
+        }
+    }
+
+    private string GetRatingText(int rating)
+    {
+        return rating switch { 5 => "Excellent", 4 => "Good", 3 => "Okay", 2 => "Bad", 1 => "Terrible", _ => "" };
+    }
+
+    // Helper Class to hold view data
+    public class DriverReviewDto
+    {
+        public int Rating { get; set; }
+        public string Comment { get; set; } = "";
+        public DateTime DateCreated { get; set; }
+        public string RouteSummary { get; set; } = "";
+    }
+}

@@ -1,0 +1,246 @@
+﻿@page "/admin/drivers"
+@using Microsoft.AspNetCore.Identity
+@using RideNow.Domain
+@using RideNow.Data
+@using Microsoft.EntityFrameworkCore
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize(Roles = "Admin")]
+@rendermode InteractiveServer
+
+@inject IDbContextFactory<RideNowContext> DbFactory
+@inject UserManager<RideNowUser> UserManager
+
+<div class="container mt-4">
+    @* --- PAGE HEADER --- *@
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h3>Manage Drivers</h3>
+        @* Optional: Keep your manual onboard button if you want *@
+    </div>
+
+    @* --- LOADING & EMPTY STATES --- *@
+    @if (driverViewModels == null)
+    {
+        <div class="spinner-border text-primary" role="status"></div>
+    }
+    else if (!driverViewModels.Any())
+    {
+        <div class="alert alert-info">No users with 'Driver' role found.</div>
+    }
+    else
+    {
+        @* --- DRIVERS TABLE --- *@
+        <table class="table table-bordered table-hover align-middle">
+            <thead class="table-dark">
+                <tr>
+                    <th>Name / Email</th>
+                    <th>License No.</th>
+                    <th>Car Details</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var driver in driverViewModels)
+                {
+                    @* Highlight rows where driver details are missing (User exists, but no DriverDetails record) *@
+                    <tr class="@(driver.Details == null ? "table-warning" : "")">
+
+                        @* Column 1: Basic User Info *@
+                        <td>
+                            <strong>@driver.User.FirstName @driver.User.LastName</strong><br />
+                            <small class="text-muted">@driver.User.Email</small>
+                        </td>
+
+                        @* Column 2: License Info (Only if profile exists) *@
+                        <td>
+                            @if (driver.Details != null)
+                            {
+                                @driver.Details.LicenseNumber
+                            }
+                            else
+                            {
+                                <span class="text-danger small fst-italic">Missing Profile</span>
+                            }
+                        </td>
+
+                        @* Column 3: Vehicle Assignment *@
+                        <td>
+                            @if (driver.Details?.Vehicle != null)
+                            {
+                                <span class="badge bg-secondary">
+                                    @driver.Details.Vehicle.Make @driver.Details.Vehicle.Model
+                                </span>
+                            }
+                            else if (driver.Details != null)
+                            {
+                                <span class="text-warning small">No Car Assigned</span>
+                            }
+                            else
+                            {
+                                <span class="text-muted small">--</span>
+                            }
+                        </td>
+
+                        @* Column 4: Status Badge *@
+                        <td>
+                            @if (driver.Details != null)
+                            {
+                                @if (driver.Details.DriverStatus == "Active")
+                                {
+                                    <span class="badge bg-success">Active</span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-warning text-dark">@driver.Details.DriverStatus</span>
+                                }
+                            }
+                            else
+                            {
+                                <span class="badge bg-danger">Incomplete</span>
+                            }
+                        </td>
+
+                        @* Column 5: Action Buttons *@
+                        <td>
+                            @if (driver.Details == null)
+                            {
+                                @* 🔴 FIX ACTION: If profile is missing, show button to open setup modal *@
+                                <button class="btn btn-sm btn-primary" @onclick="() => OpenSetupModal(driver.User)">
+                                    ⚡ Complete Setup
+                                </button>
+                            }
+                            else if (driver.Details.DriverStatus == "Pending")
+                            {
+                                @* APPROVE ACTION: If pending, show button to activate *@
+                                <button class="btn btn-sm btn-success" @onclick="() => ActivateDriver(driver.Details)">
+                                    Approve
+                                </button>
+                            }
+                            else
+                            {
+                                <button class="btn btn-sm btn-outline-secondary" disabled>Managed</button>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</div>
+
+@* --- MODAL TO FIX MISSING DRIVER DETAILS --- *@
+@* This modal appears when an admin clicks "Complete Setup" for a user who has the Driver role but no DriverDetails record *@
+@if (showSetupModal)
+{
+    <div class="modal fade show d-block" style="background: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header bg-warning">
+                    <h5 class="modal-title">Complete Driver Profile</h5>
+                    <button type="button" class="btn-close" @onclick="() => showSetupModal = false"></button>
+                </div>
+                <div class="modal-body">
+                    <p><strong>User:</strong> @selectedUser?.Email</p>
+                    <div class="mb-3">
+                        <label class="form-label">License Number</label>
+                        <input @bind="tempLicense" class="form-control" placeholder="Enter License..." />
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" @onclick="() => showSetupModal = false">Cancel</button>
+                    <button class="btn btn-primary" @onclick="SaveMissingDetails">Save & Activate</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    // Custom View Model to combine User info (Identity) + Driver Details (App Data)
+    public class DriverListViewModel
+    {
+        public RideNowUser User { get; set; }
+        public DriverDetails? Details { get; set; }
+    }
+
+    private List<DriverListViewModel> driverViewModels = new();
+
+    // Modal State Variables
+    private bool showSetupModal = false;
+    private RideNowUser? selectedUser;
+    private string tempLicense = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadDrivers();
+    }
+
+    // Fetches and joins data to build the view model
+    private async Task LoadDrivers()
+    {
+        using var context = DbFactory.CreateDbContext();
+
+        // 1. Get ALL users who have the role "Driver"
+        // Note: This relies on the 'Role' property being set correctly on the User entity.
+        var driverUsers = await context.Users
+            .Where(u => u.Role == "Driver")
+            .ToListAsync();
+
+        // 2. Get existing DriverDetails (including Vehicle info)
+        var details = await context.DriverDetails
+            .Include(d => d.Vehicle)
+            .ToListAsync();
+
+        // 3. Match them up: Create a ViewModel for every Driver User, regardless of whether they have details yet
+        driverViewModels = driverUsers.Select(user => new DriverListViewModel
+        {
+            User = user,
+            // Try to find matching details by UserID
+            Details = details.FirstOrDefault(d => d.UserId == user.Id)
+        }).ToList();
+    }
+
+    // --- LOGIC TO FIX MISSING DATA ---
+    // Opens the modal to add license info
+    private void OpenSetupModal(RideNowUser user)
+    {
+        selectedUser = user;
+        tempLicense = "";
+        showSetupModal = true;
+    }
+
+    // Saves the new DriverDetails record and links it to the User
+    private async Task SaveMissingDetails()
+    {
+        if (selectedUser == null || string.IsNullOrWhiteSpace(tempLicense)) return;
+
+        using var context = DbFactory.CreateDbContext();
+
+        var newDetails = new DriverDetails
+        {
+            UserId = selectedUser.Id,
+            LicenseNumber = tempLicense,
+            DriverStatus = "Active", // Auto-approve since admin is manually creating it
+            VehicleId = null
+        };
+
+        context.DriverDetails.Add(newDetails);
+        await context.SaveChangesAsync();
+
+        showSetupModal = false;
+        await LoadDrivers(); // Reload table to show updated status
+    }
+
+    // Changes status from Pending to Active
+    private async Task ActivateDriver(DriverDetails detail)
+    {
+        using var context = DbFactory.CreateDbContext();
+        var dbDetail = await context.DriverDetails.FindAsync(detail.Id);
+        if (dbDetail != null)
+        {
+            dbDetail.DriverStatus = "Active";
+            await context.SaveChangesAsync();
+            await LoadDrivers();
+        }
+    }
+}

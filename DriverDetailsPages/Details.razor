@@ -1,0 +1,60 @@
+﻿@page "/driverdetails/details"
+@using Microsoft.EntityFrameworkCore
+@using RideNow.Domain
+@inject IDbContextFactory<RideNow.Data.RideNowContext> DbFactory
+@inject NavigationManager NavigationManager
+
+<PageTitle>Details</PageTitle>
+
+<h1>Details</h1>
+
+<div>
+    <h2>DriverDetails</h2>
+    <hr />
+    @if (driverdetails is null)
+    {
+        <p><em>Loading...</em></p>
+    }
+    else {
+        <dl class="row">
+            <dt class="col-sm-2">LicenseNumber</dt>
+            <dd class="col-sm-10">@driverdetails.LicenseNumber</dd>
+            <dt class="col-sm-2">DriverStatus</dt>
+            <dd class="col-sm-10">@driverdetails.DriverStatus</dd>
+            <dt class="col-sm-2">UserId</dt>
+            <dd class="col-sm-10">@driverdetails.UserId</dd>
+            <dt class="col-sm-2">VehicleId</dt>
+            <dd class="col-sm-10">@driverdetails.VehicleId</dd>
+            <dt class="col-sm-2">DateCreated</dt>
+            <dd class="col-sm-10">@driverdetails.DateCreated</dd>
+            <dt class="col-sm-2">DateUpdated</dt>
+            <dd class="col-sm-10">@driverdetails.DateUpdated</dd>
+            <dt class="col-sm-2">CreatedBy</dt>
+            <dd class="col-sm-10">@driverdetails.CreatedBy</dd>
+            <dt class="col-sm-2">UpdatedBy</dt>
+            <dd class="col-sm-10">@driverdetails.UpdatedBy</dd>
+        </dl>
+        <div>
+            <a href="@($"/driverdetails/edit?id={driverdetails.Id}")">Edit</a> |
+            <a href="@($"/driverdetails")">Back to List</a>
+        </div>
+    }
+</div>
+
+@code {
+    private DriverDetails? driverdetails;
+
+    [SupplyParameterFromQuery]
+    private int Id { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        using var context = DbFactory.CreateDbContext();
+        driverdetails = await context.DriverDetails.FirstOrDefaultAsync(m => m.Id == Id);
+
+        if (driverdetails is null)
+        {
+            NavigationManager.NavigateTo("notfound");
+        }
+    }
+}

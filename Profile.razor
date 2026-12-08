@@ -1,0 +1,275 @@
+﻿@page "/profile"
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Identity
+@using RideNow.Domain
+@using RideNow.Data
+@using Microsoft.EntityFrameworkCore
+@using System.Security.Claims
+@using System.IO
+@attribute [Authorize]
+@rendermode InteractiveServer
+
+@* --- INJECTIONS --- *@
+@inject IDbContextFactory<RideNowContext> DbFactory
+@inject AuthenticationStateProvider AuthStateProvider
+@inject IWebHostEnvironment Env // 👈 Needed to access the server's file system (wwwroot)
+
+<div class="container mt-4" style="max-width: 700px;">
+    @* --- PROFILE CARD WRAPPER --- *@
+    <div class="card shadow-sm">
+        <div class="card-header bg-primary text-white">
+            <h4 class="mb-0">👤 My Profile</h4>
+        </div>
+        <div class="card-body p-4">
+
+            @* --- LOADING STATE --- *@
+            @if (isLoading)
+            {
+                <div class="spinner-border text-primary" role="status"></div>
+            }
+            @* --- MAIN CONTENT (When User Loaded) --- *@
+            else if (currentUser != null)
+            {
+                @* Success Message Alert *@
+                @if (statusMessage != null)
+                {
+                    <div class="alert alert-success alert-dismissible fade show">
+                        @statusMessage
+                        <button type="button" class="btn-close" @onclick="() => statusMessage = null"></button>
+                    </div>
+                }
+
+                <div class="row mb-4">
+                    @* --- LEFT COLUMN: PROFILE PICTURE --- *@
+                    <div class="col-md-4 text-center mb-3">
+                        <div class="mb-3">
+                            @* 1. Show Preview if user selected a new file *@
+                            @if (!string.IsNullOrEmpty(previewImageUrl))
+                            {
+                                <img src="@previewImageUrl" class="rounded-circle img-thumbnail shadow-sm" style="width: 150px; height: 150px; object-fit: cover;" />
+                            }
+                            @* 2. Show Existing URL from DB *@
+                            else if (!string.IsNullOrEmpty(currentUser.ProfilePictureUrl))
+                            {
+                                <img src="@currentUser.ProfilePictureUrl" class="rounded-circle img-thumbnail shadow-sm" style="width: 150px; height: 150px; object-fit: cover;" />
+                            }
+                            @* 3. Show Default Placeholder *@
+                            else
+                            {
+                                <div class="bg-light rounded-circle d-flex align-items-center justify-content-center mx-auto img-thumbnail"
+                                     style="width: 150px; height: 150px; font-size: 3rem; color: #ccc;">
+                                    👤
+                                </div>
+                            }
+                        </div>
+
+                        @* File Upload Button *@
+                        <div class="mb-2">
+                            <label class="btn btn-sm btn-outline-primary" for="fileInput">
+                                <i class="bi bi-camera-fill"></i> Change Photo
+                            </label>
+                            @* InputFile component handles the file selection event *@
+                            <InputFile OnChange="HandleFileSelection" id="fileInput" style="display:none;" accept=".jpg,.jpeg,.png" />
+                        </div>
+
+                        @* Role Badge *@
+                        <div class="badge bg-secondary">@userRole</div>
+                    </div>
+
+                    @* --- RIGHT COLUMN: USER DETAILS FORM --- *@
+                    <div class="col-md-8">
+                        <form @onsubmit="SaveChanges">
+                            <div class="row g-3">
+                                @* Name Fields *@
+                                <div class="col-md-6">
+                                    <label class="form-label fw-bold">First Name</label>
+                                    <input @bind="currentUser.FirstName" class="form-control" />
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label fw-bold">Last Name</label>
+                                    <input @bind="currentUser.LastName" class="form-control" />
+                                </div>
+
+                                @* Email (Read-Only) *@
+                                <div class="col-12">
+                                    <label class="form-label fw-bold">Email (Cannot be changed)</label>
+                                    <input value="@currentUser.Email" class="form-control" disabled readonly />
+                                </div>
+
+                                @* Phone Number *@
+                                <div class="col-12">
+                                    <label class="form-label fw-bold">Phone Number</label>
+                                    <input @bind="currentUser.PhoneNumber" class="form-control" placeholder="+65 9123 4567" />
+                                </div>
+
+                                @* --- DRIVER SPECIFIC SECTION --- *@
+                                @* Only rendered if the user has a Driver Profile *@
+                                @if (driverProfile != null)
+                                {
+                                    <div class="col-12 mt-4">
+                                        <h6 class="text-primary border-bottom pb-2">🚖 Driver Specifics</h6>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label text-muted">License Number</label>
+                                        <input value="@driverProfile.LicenseNumber" class="form-control bg-light" readonly />
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label text-muted">Status</label>
+                                        <input value="@driverProfile.DriverStatus" class="form-control bg-light" readonly />
+                                    </div>
+                                    @* Show Assigned Vehicle Info if available *@
+                                    @if (driverProfile.Vehicle != null)
+                                    {
+                                        <div class="col-12 mt-2">
+                                            <div class="alert alert-info py-2">
+                                                <small>Assigned Vehicle:</small><br />
+                                                <strong>@driverProfile.Vehicle.Make @driverProfile.Vehicle.Model (@driverProfile.Vehicle.LicensePlateNumber)</strong>
+                                            </div>
+                                        </div>
+                                    }
+                                }
+
+                                @* Submit Button *@
+                                <div class="col-12 text-end mt-4">
+                                    <button type="submit" class="btn btn-success px-4">
+                                        <i class="bi bi-save"></i> Update Profile
+                                    </button>
+                                </div>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    // Data Containers
+    private RideNowUser? currentUser;
+    private DriverDetails? driverProfile;
+
+    // UI State
+    private string userRole = "User";
+    private bool isLoading = true;
+    private string? statusMessage;
+
+    // File Upload State
+    private IBrowserFile? selectedFile;
+    private string? previewImageUrl;
+    private long maxFileSize = 1024 * 1024 * 15; // 15 MB Limit
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadProfile();
+    }
+
+    // Fetches User and Driver details from Database
+    private async Task LoadProfile()
+    {
+        isLoading = true;
+        using var context = DbFactory.CreateDbContext();
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var userId = authState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+        if (userId != null)
+        {
+            currentUser = await context.Users.FindAsync(userId);
+
+            // Determine Role for UI Badge
+            if (authState.User.IsInRole("Admin")) userRole = "Admin";
+            else if (authState.User.IsInRole("Driver")) userRole = "Driver";
+            else userRole = "Customer";
+
+            // If Driver, load extra details (License, Vehicle)
+            if (userRole == "Driver")
+            {
+                driverProfile = await context.DriverDetails
+                    .Include(d => d.Vehicle)
+                    .FirstOrDefaultAsync(d => d.UserId == userId);
+            }
+        }
+        isLoading = false;
+    }
+
+    // Handles the file input change event to show a preview immediately
+    private async Task HandleFileSelection(InputFileChangeEventArgs e)
+    {
+        try
+        {
+            selectedFile = e.File;
+
+            // Validate Size
+            if (selectedFile.Size > maxFileSize)
+            {
+                statusMessage = "Image too large. Max size is 5MB.";
+                selectedFile = null;
+                return;
+            }
+
+            // Generate a resized base64 preview for the <img> tag
+            var format = "image/png";
+            var resizedImageFile = await selectedFile.RequestImageFileAsync(format, 500, 500); // Optimization
+            var buffer = new byte[resizedImageFile.Size];
+            await resizedImageFile.OpenReadStream().ReadAsync(buffer);
+            previewImageUrl = $"data:{format};base64,{Convert.ToBase64String(buffer)}";
+            statusMessage = null;
+        }
+        catch (Exception ex)
+        {
+            statusMessage = "Could not load image. Try a different file.";
+            Console.WriteLine(ex.Message);
+        }
+    }
+
+    // Saves changes to Database and File System
+    private async Task SaveChanges()
+    {
+        if (currentUser == null) return;
+
+        using var context = DbFactory.CreateDbContext();
+        var userInDb = await context.Users.FindAsync(currentUser.Id);
+
+        if (userInDb != null)
+        {
+            // 1. Process File Upload (if a new file was selected)
+            if (selectedFile != null)
+            {
+                try
+                {
+                    // Create unique filename
+                    var fileExtension = Path.GetExtension(selectedFile.Name);
+                    var trustedFileName = Guid.NewGuid().ToString() + fileExtension;
+
+                    // Define path: wwwroot/images/profiles/filename.jpg
+                    var path = Path.Combine(Env.WebRootPath, "images", "profiles", trustedFileName);
+
+                    // Write file to server disk
+                    await using FileStream fs = new(path, FileMode.Create);
+                    await selectedFile.OpenReadStream(maxFileSize).CopyToAsync(fs);
+
+                    // Save the public URL path to the database
+                    userInDb.ProfilePictureUrl = $"/images/profiles/{trustedFileName}";
+
+                    // Reset upload state
+                    selectedFile = null;
+                    previewImageUrl = null;
+                }
+                catch (Exception ex)
+                {
+                    statusMessage = $"Error uploading image: {ex.Message}";
+                    return;
+                }
+            }
+
+            // 2. Update Text Fields
+            userInDb.FirstName = currentUser.FirstName;
+            userInDb.LastName = currentUser.LastName;
+            userInDb.PhoneNumber = currentUser.PhoneNumber;
+
+            await context.SaveChangesAsync();
+            statusMessage = "Profile updated successfully!";
+            await LoadProfile(); // Refresh UI with saved data
+        }
+    }
+}

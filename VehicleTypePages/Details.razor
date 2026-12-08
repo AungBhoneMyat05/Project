@@ -1,0 +1,58 @@
+﻿@page "/vehicletypes/details"
+@using Microsoft.EntityFrameworkCore
+@using RideNow.Domain
+@inject IDbContextFactory<RideNow.Data.RideNowContext> DbFactory
+@inject NavigationManager NavigationManager
+
+<PageTitle>Details</PageTitle>
+
+<h1>Details</h1>
+
+<div>
+    <h2>VehicleType</h2>
+    <hr />
+    @if (vehicletype is null)
+    {
+        <p><em>Loading...</em></p>
+    }
+    else {
+        <dl class="row">
+            <dt class="col-sm-2">Class</dt>
+            <dd class="col-sm-10">@vehicletype.Class</dd>
+            <dt class="col-sm-2">BaseFare</dt>
+            <dd class="col-sm-10">@vehicletype.BaseFare</dd>
+            <dt class="col-sm-2">CostPerKm</dt>
+            <dd class="col-sm-10">@vehicletype.CostPerKm</dd>
+            <dt class="col-sm-2">DateCreated</dt>
+            <dd class="col-sm-10">@vehicletype.DateCreated</dd>
+            <dt class="col-sm-2">DateUpdated</dt>
+            <dd class="col-sm-10">@vehicletype.DateUpdated</dd>
+            <dt class="col-sm-2">CreatedBy</dt>
+            <dd class="col-sm-10">@vehicletype.CreatedBy</dd>
+            <dt class="col-sm-2">UpdatedBy</dt>
+            <dd class="col-sm-10">@vehicletype.UpdatedBy</dd>
+        </dl>
+        <div>
+            <a href="@($"/vehicletypes/edit?id={vehicletype.Id}")">Edit</a> |
+            <a href="@($"/vehicletypes")">Back to List</a>
+        </div>
+    }
+</div>
+
+@code {
+    private VehicleType? vehicletype;
+
+    [SupplyParameterFromQuery]
+    private int Id { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        using var context = DbFactory.CreateDbContext();
+        vehicletype = await context.VehicleType.FirstOrDefaultAsync(m => m.Id == Id);
+
+        if (vehicletype is null)
+        {
+            NavigationManager.NavigateTo("notfound");
+        }
+    }
+}

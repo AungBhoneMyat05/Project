@@ -1,0 +1,360 @@
+﻿@page "/book-ride"
+@rendermode InteractiveServer
+@using Microsoft.AspNetCore.Authorization
+@using RideNow.Domain
+@using RideNow.Data
+@using RideNow.Services
+@using Microsoft.EntityFrameworkCore
+@using System.Security.Claims
+@attribute [Authorize(Roles = "Customer")]
+@inject RideNowContext DbContext
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager NavigationManager
+@inject LocationService LocationService
+@implements IDisposable
+
+<link href="css/booking.css" rel="stylesheet" />
+
+<div class="booking-page">
+    <div class="booking-content">
+        <div class="container">
+            <div class="row">
+                @* === LEFT COLUMN: TRIP ENTRY FORM === *@
+                <div class="col-lg-6">
+                    <div class="destination-card">
+
+                        @* --- PICKUP LOCATION INPUT --- *@
+                        <div class="location-input-group">
+                            <span class="location-icon">📍</span>
+                            @* Binds to 'pickupLocation' and triggers search on typing *@
+                            <input type="text" class="location-input" placeholder="Pick up location"
+                                   value="@pickupLocation" @oninput="OnPickupInput" autocomplete="off" />
+
+                            @* Autocomplete Dropdown: Only shows if suggestions exist *@
+                            @if (pickupSuggestions.Any())
+                            {
+                                <div class="autocomplete-dropdown">
+                                    @foreach (var s in pickupSuggestions)
+                                    {
+                                        <div class="autocomplete-item" @onclick="() => SelectPickup(s)">@s.Label</div>
+                                    }
+                                </div>
+                            }
+                        </div>
+
+                        @* --- DROPOFF LOCATION INPUT --- *@
+                        <div class="location-input-group">
+                            <span class="location-icon">🎯</span>
+                            @* Binds to 'dropoffLocation' and triggers search on typing *@
+                            <input type="text" class="location-input" placeholder="Where to?"
+                                   value="@dropoffLocation" @oninput="OnDropoffInput" autocomplete="off" />
+
+                            @* Autocomplete Dropdown for Dropoff *@
+                            @if (dropoffSuggestions.Any())
+                            {
+                                <div class="autocomplete-dropdown">
+                                    @foreach (var s in dropoffSuggestions)
+                                    {
+                                        <div class="autocomplete-item" @onclick="() => SelectDropoff(s)">@s.Label</div>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    </div>
+
+                    @* --- RECENT SEARCH HISTORY --- *@
+                    <div class="destination-history">
+                        <h3 class="section-title">Recent Searches</h3>
+                        @if (recentSearchedLocations.Any())
+                        {
+                            @* Clicking a history item auto-fills it as the dropoff location *@
+                            @foreach (var loc in recentSearchedLocations)
+                            {
+                                <div class="history-item" @onclick="() => dropoffLocation = loc">🔍 @loc</div>
+                            }
+                        }
+                        else
+                        {
+                            <div class="text-muted p-2">No recent searches.</div>
+                        }
+                    </div>
+                </div>
+
+                @* === RIGHT COLUMN: SHORTCUTS & ACTIONS === *@
+                <div class="col-lg-6">
+                    <div class="destination-card">
+                        <h3 class="section-title">Shortcuts</h3>
+
+                        @* --- SHORTCUT BUTTONS GRID --- *@
+                        <div class="shortcuts-grid">
+                            @foreach (var shortcut in userShortcuts)
+                            {
+                                @* Clicking a shortcut sets it as the dropoff destination *@
+                                <button class="shortcut-btn" @onclick='() => SelectShortcut(shortcut.Key)'>
+                                    <span>@shortcut.Value.Icon</span> @shortcut.Key
+                                </button>
+                            }
+                        </div>
+
+                        @* Toggle Edit Mode for Shortcuts *@
+                        <button class="add-destination-btn mt-3" @onclick="ToggleShortcutEdit">
+                            @(isEditingShortcuts ? "✅ Done" : "➕ Customize Shortcuts")
+                        </button>
+                    </div>
+
+                    @* --- SHORTCUT EDITING UI (Conditionally Visible) --- *@
+                    @if (isEditingShortcuts)
+                    {
+                        <div class="destination-card mt-3">
+                            <h4 class="mb-3">Edit Shortcuts</h4>
+                            @foreach (var shortcut in userShortcuts)
+                            {
+                                <div class="mb-3" style="position:relative;">
+                                    <label class="form-label">@shortcut.Key @shortcut.Value.Icon</label>
+                                    @* Input for editing shortcut address with autocomplete logic *@
+                                    <input type="text" class="location-input"
+                                           placeholder="Set @shortcut.Key address"
+                                           value="@shortcut.Value.Address"
+                                           @oninput="@(e => OnShortcutInput(shortcut.Key, e))"
+                                           autocomplete="off" />
+
+                                    @* Shortcut Address Autocomplete Dropdown *@
+                                    @if (shortcutSuggestions.ContainsKey(shortcut.Key) && shortcutSuggestions[shortcut.Key].Any())
+                                    {
+                                        <div class="autocomplete-dropdown" style="display:block; z-index: 1050;">
+                                            @foreach (var sug in shortcutSuggestions[shortcut.Key])
+                                            {
+                                                <div class="autocomplete-item" @onclick="() => SelectShortcutAddress(shortcut.Key, sug)">@sug.Label</div>
+                                            }
+                                        </div>
+                                    }
+                                </div>
+                            }
+                            @* Save changes to database *@
+                            <button class="btn btn-primary w-100" @onclick="SaveShortcuts">💾 Save All Shortcuts</button>
+                        </div>
+                    }
+
+                    @* --- CONTINUE BUTTON --- *@
+                    @* Only enabled if both pickup and dropoff are filled *@
+                    <button class="continue-button mt-4" @onclick="Continue" disabled="@(!CanContinue)">Continue ➡️</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    // --- STATE VARIABLES ---
+    private string pickupLocation = "";
+    private string dropoffLocation = "";
+    private string userGuid = "";
+    private bool isEditingShortcuts = false;
+    // Helper property to control button state
+    private bool CanContinue => !string.IsNullOrWhiteSpace(pickupLocation) && !string.IsNullOrWhiteSpace(dropoffLocation);
+
+    // Lists for Auto-complete & History
+    private List<AddressSuggestion> pickupSuggestions = new();
+    private List<AddressSuggestion> dropoffSuggestions = new();
+    private List<string> recentSearchedLocations = new();
+
+    // Data structure for User Shortcuts
+    private Dictionary<string, ShortcutInfo> userShortcuts = new();
+    private Dictionary<string, List<AddressSuggestion>> shortcutSuggestions = new();
+
+    // Timers for Debouncing Input (prevents API spam)
+    private Timer? pickupTimer;
+    private Timer? dropoffTimer;
+    private Dictionary<string, Timer?> shortcutTimers = new();
+
+    // Simple Class to hold Shortcut Data
+    public class ShortcutInfo { public string Icon { get; set; } = "📍"; public string Address { get; set; } = ""; }
+
+    // --- INITIALIZATION ---
+    protected override async Task OnInitializedAsync()
+    {
+        // Get Current User ID from Auth State
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        userGuid = authState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? "";
+        await LoadData();
+    }
+
+    // --- DATA LOADING ---
+    private async Task LoadData()
+    {
+        // Load preferences from DB (Shortcuts & History)
+        var prefs = await DbContext.UserPreferences
+            .AsNoTracking()
+            .Where(p => p.UserId == userGuid)
+            .ToListAsync();
+
+        // Filter & Sort Recent Searches (Top 5)
+        recentSearchedLocations = prefs
+            .Where(p => p.PreferenceType == "RecentSearch")
+            .OrderByDescending(p => p.DateModified)
+            .Select(p => p.PreferenceValue)
+            .Take(5)
+            .ToList();
+
+        // Load Shortcuts (Merge Defaults with DB values)
+        userShortcuts = GetDefaultShortcuts();
+        foreach (var p in prefs.Where(p => p.PreferenceType == "Shortcut"))
+        {
+            if (userShortcuts.ContainsKey(p.PreferenceKey))
+                userShortcuts[p.PreferenceKey].Address = p.PreferenceValue;
+        }
+
+        // Initialize suggestion lists for each shortcut key
+        foreach (var key in userShortcuts.Keys) shortcutSuggestions[key] = new();
+    }
+
+    // --- SHORTCUT EDITING LOGIC ---
+    private void OnShortcutInput(string key, ChangeEventArgs e)
+    {
+        var val = e.Value?.ToString() ?? "";
+        userShortcuts[key].Address = val;
+
+        // Reset existing timer for this specific shortcut
+        if (shortcutTimers.TryGetValue(key, out var t)) t?.Dispose();
+
+        // Start new debounce timer (500ms delay)
+        shortcutTimers[key] = new Timer(async _ =>
+        {
+            if (val.Length > 2)
+            {
+                // Call API if input length > 2
+                shortcutSuggestions[key] = await LocationService.SearchAddressesAsync(val);
+                await InvokeAsync(StateHasChanged);
+            }
+            else
+            {
+                shortcutSuggestions[key].Clear();
+                await InvokeAsync(StateHasChanged);
+            }
+        }, null, 500, Timeout.Infinite);
+    }
+
+    // Helper to select an address from suggestions for a shortcut
+    private void SelectShortcutAddress(string key, AddressSuggestion sug)
+    {
+        userShortcuts[key].Address = sug.Label;
+        shortcutSuggestions[key].Clear();
+        StateHasChanged();
+    }
+
+    // Saves all shortcuts to the database
+    private async Task SaveShortcuts()
+    {
+        // Remove old shortcuts first (simpler than update logic)
+        var existing = await DbContext.UserPreferences
+            .Where(p => p.UserId == userGuid && p.PreferenceType == "Shortcut")
+            .ToListAsync();
+
+        DbContext.UserPreferences.RemoveRange(existing);
+
+        // Add new values
+        foreach (var s in userShortcuts)
+        {
+            if (!string.IsNullOrEmpty(s.Value.Address))
+            {
+                DbContext.UserPreferences.Add(new UserPreference
+                {
+                    UserId = userGuid,
+                    PreferenceType = "Shortcut",
+                    PreferenceKey = s.Key,
+                    PreferenceValue = s.Value.Address
+                });
+            }
+        }
+        await DbContext.SaveChangesAsync();
+        isEditingShortcuts = false;
+        await LoadData(); // Refresh list to confirm save
+    }
+
+    // Saves a search to history (called when selecting a location)
+    private async Task SaveSearch(string loc)
+    {
+        if (string.IsNullOrEmpty(loc)) return;
+
+        var exist = await DbContext.UserPreferences
+            .FirstOrDefaultAsync(p => p.UserId == userGuid && p.PreferenceType == "RecentSearch" && p.PreferenceValue == loc);
+
+        if (exist != null)
+        {
+            exist.DateModified = DateTime.Now; // Update timestamp if exists
+        }
+        else
+        {
+            // Create new entry
+            DbContext.UserPreferences.Add(new UserPreference
+            {
+                UserId = userGuid,
+                PreferenceType = "RecentSearch",
+                PreferenceKey = "Location",
+                PreferenceValue = loc
+            });
+        }
+        await DbContext.SaveChangesAsync();
+        await LoadData();
+    }
+
+    // --- LOCATION INPUT HANDLERS (Pickup & Dropoff) ---
+    private void OnPickupInput(ChangeEventArgs e)
+    {
+        pickupLocation = e.Value?.ToString() ?? "";
+        pickupTimer?.Dispose();
+        // Debounce API call
+        pickupTimer = new Timer(async _ =>
+        {
+            if (pickupLocation.Length > 2)
+            {
+                pickupSuggestions = await LocationService.SearchAddressesAsync(pickupLocation);
+                await InvokeAsync(StateHasChanged);
+            }
+        }, null, 500, Timeout.Infinite);
+    }
+
+    private void OnDropoffInput(ChangeEventArgs e)
+    {
+        dropoffLocation = e.Value?.ToString() ?? "";
+        dropoffTimer?.Dispose();
+        // Debounce API call
+        dropoffTimer = new Timer(async _ =>
+        {
+            if (dropoffLocation.Length > 2)
+            {
+                dropoffSuggestions = await LocationService.SearchAddressesAsync(dropoffLocation);
+                await InvokeAsync(StateHasChanged);
+            }
+        }, null, 500, Timeout.Infinite);
+    }
+
+    // Handlers for selecting from autocomplete dropdowns
+    private async Task SelectPickup(AddressSuggestion s) { pickupLocation = s.Label; pickupSuggestions.Clear(); await SaveSearch(s.Label); }
+    private async Task SelectDropoff(AddressSuggestion s) { dropoffLocation = s.Label; dropoffSuggestions.Clear(); await SaveSearch(s.Label); }
+
+    // Sets dropoff location from a shortcut button
+    private void SelectShortcut(string k) => dropoffLocation = userShortcuts[k].Address;
+
+    // Toggles the edit UI
+    private void ToggleShortcutEdit() => isEditingShortcuts = !isEditingShortcuts;
+
+    // Navigates to vehicle selection page with query parameters
+    private void Continue() => NavigationManager.NavigateTo($"/select-vehicle?pickup={Uri.EscapeDataString(pickupLocation)}&dropoff={Uri.EscapeDataString(dropoffLocation)}");
+
+    // Returns default empty shortcuts structure
+    private Dictionary<string, ShortcutInfo> GetDefaultShortcuts() => new()
+    {
+        { "Home", new ShortcutInfo { Icon = "🏠" } },
+        { "Work", new ShortcutInfo { Icon = "💼" } },
+        { "School", new ShortcutInfo { Icon = "🎓" } }
+    };
+
+    // Cleanup timers when component is destroyed
+    public void Dispose()
+    {
+        pickupTimer?.Dispose();
+        dropoffTimer?.Dispose();
+        foreach (var t in shortcutTimers.Values) t?.Dispose();
+    }
+}

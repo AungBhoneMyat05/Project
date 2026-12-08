@@ -1,0 +1,185 @@
+﻿@page "/rate-group/{GroupId}"
+@rendermode InteractiveServer
+@using RideNow.Domain
+@using RideNow.Data
+@using Microsoft.EntityFrameworkCore
+@using Microsoft.AspNetCore.Authorization
+
+@* --- CONFIGURATION & INJECTION --- *@
+@attribute [Authorize(Roles = "Customer")]
+@inject IDbContextFactory<RideNowContext> DbFactory
+@inject NavigationManager NavigationManager
+
+<div class="container mt-5" style="max-width: 800px;">
+    @* --- HEADER SECTION --- *@
+    @* Displays the title and a "Not Now" button to skip rating entirely *@
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h2>⭐️ Rate Your Convoy</h2>
+            <p class="text-muted mb-0">Payment successful! How were your drivers?</p>
+        </div>
+        <button class="btn btn-outline-secondary" @onclick="GoHome">Not Now</button>
+    </div>
+
+    @* --- SUCCESS STATE --- *@
+    @* Shown only when every ride in the group has been rated *@
+    @if (allRated)
+    {
+        <div class="card border-success shadow text-center p-5">
+            <div class="display-1 text-success">✅</div>
+            <h2 class="mt-3">All Done!</h2>
+            <p>Thank you for your feedback.</p>
+            <button class="btn btn-primary mt-3" @onclick="GoHome">Return to Home</button>
+        </div>
+    }
+    else
+    {
+        @* --- RATING CARDS GRID --- *@
+        @* Loops through all rides associated with this Group ID *@
+        <div class="row">
+            @foreach (var ride in groupRides)
+            {
+                <div class="col-md-6 mb-4">
+                    @* Changes card style if the ride is already rated *@
+                    <div class="card h-100 shadow-sm @(ride.IsRated ? "bg-light border-success" : "")">
+                        <div class="card-body text-center">
+                            @* Status Badge (Rated vs Pending) *@
+                            <div class="mb-2">
+                                <span class="badge @(ride.IsRated ? "bg-success" : "bg-warning text-dark")">
+                                    @(ride.IsRated ? "Rated" : "Pending Review")
+                                </span>
+                            </div>
+
+                            @* Ride & Driver Details *@
+                            <h4>@(ride.RequestedCarType == "Van" ? "🚐" : "🚗") @ride.RequestedCarType</h4>
+                            <p class="text-muted mb-3">Driver: @(ride.DriverName ?? "Unknown")</p>
+
+                            @* --- RATING FORM (Visible if not yet rated) --- *@
+                            @if (!ride.IsRated)
+                            {
+                                @* Star Rating UI: Loops 5 times to create clickable stars *@
+                                <div class="rating-stars mb-3" style="font-size: 1.5rem; cursor: pointer;">
+                                    @for (int i = 1; i <= 5; i++)
+                                    {
+                                        int star = i;
+                                        <span class="@(ride.TempRating >= star ? "text-warning" : "text-secondary")"
+                                              @onclick="() => SetRating(ride, star)">★</span>
+                                    }
+                                </div>
+
+                                @* Comment Input *@
+                                <textarea class="form-control mb-2" placeholder="Comment..." @bind="ride.TempComment"></textarea>
+
+                                @* Submit Button *@
+                                <button class="btn btn-sm btn-primary w-100" @onclick="() => SubmitReview(ride)">Submit</button>
+                            }
+                            @* --- RATED VIEW (Visible if already rated) --- *@
+                            else
+                            {
+                                <div class="text-success fw-bold">Rated @ride.TempRating Stars</div>
+                            }
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+
+        @* --- FOOTER ACTIONS --- *@
+        <div class="text-center mt-4">
+            @* Shows "Skip" if there are still items left, otherwise "Finish" *@
+            @if (groupRides.Any(r => !r.IsRated))
+            {
+                <button class="btn btn-link text-muted text-decoration-none" @onclick="GoHome">
+                    Skip remaining reviews & Go Home
+                </button>
+            }
+            else
+            {
+                <button class="btn btn-success btn-lg px-5" @onclick="GoHome">Finish</button>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public string GroupId { get; set; } = "";
+
+    // UI State containers
+    private List<RateableRide> groupRides = new();
+    private bool allRated = false;
+
+    // Helper class to manage UI state for each ride card independently
+    public class RateableRide
+    {
+        public int Id { get; set; }
+        public string RequestedCarType { get; set; } = "";
+        public string? DriverId { get; set; }
+        public string? DriverName { get; set; }
+        public bool IsRated { get; set; } = false;
+
+        // Temporary state for the form inputs
+        public int TempRating { get; set; } = 5;
+        public string TempComment { get; set; } = "";
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        using var context = DbFactory.CreateDbContext();
+
+        // 1. Fetch all rides in this group
+        var rides = await context.RideRequests.Where(r => r.GroupBookingId == GroupId).ToListAsync();
+
+        // 2. Check which rides already have a review in the DB
+        var existingReviews = await context.Reviews.Where(r => rides.Select(x => x.Id).Contains(r.RideRequestId)).ToListAsync();
+
+        // 3. Fetch driver names efficiently (Batch query)
+        var driverIds = rides.Select(r => r.DriverId).Distinct().ToList();
+        var drivers = await context.Users.Where(u => driverIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.FirstName);
+
+        // 4. Map DB data to UI ViewModel
+        groupRides = rides.Select(r => new RateableRide
+        {
+            Id = r.Id,
+            RequestedCarType = r.RequestedCarType,
+            DriverId = r.DriverId,
+            // Lookup driver name from dictionary, fallback to "Driver" if null
+            DriverName = r.DriverId != null && drivers.ContainsKey(r.DriverId) ? drivers[r.DriverId] : "Driver",
+            IsRated = existingReviews.Any(rv => rv.RideRequestId == r.Id)
+        }).ToList();
+
+        CheckIfAllRated();
+    }
+
+    // Updates the star visual state locally
+    private void SetRating(RateableRide ride, int rating) => ride.TempRating = rating;
+
+    // Saves the review to the database
+    private async Task SubmitReview(RateableRide ride)
+    {
+        using var context = DbFactory.CreateDbContext();
+        context.Reviews.Add(new Review
+        {
+            RideRequestId = ride.Id,
+            Rating = ride.TempRating,
+            Comment = ride.TempComment,
+            ReviewerId = "Customer",
+            DriverId = ride.DriverId,
+            DateCreated = DateTime.Now,
+            DateUpdated = DateTime.Now
+        });
+        await context.SaveChangesAsync();
+
+        // Update UI state to show "Rated" view
+        ride.IsRated = true;
+        CheckIfAllRated();
+    }
+
+    // Checks if the success screen should be shown
+    private void CheckIfAllRated()
+    {
+        if (groupRides.Count > 0 && groupRides.All(r => r.IsRated)) allRated = true;
+    }
+
+    // Navigation helper
+    private void GoHome() => NavigationManager.NavigateTo("/customer/home");
+}

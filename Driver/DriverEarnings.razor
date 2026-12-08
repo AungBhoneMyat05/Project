@@ -1,0 +1,157 @@
+﻿@page "/driver/earnings"
+@using Microsoft.AspNetCore.Authorization
+@using RideNow.Domain
+@using RideNow.Data
+@using Microsoft.EntityFrameworkCore
+@using System.Security.Claims
+
+@* --- SECURITY & INJECTION --- *@
+@* Ensures only users with the 'Driver' role can access this page *@
+@attribute [Authorize(Roles = "Driver")]
+@inject RideNowContext DbContext
+@inject AuthenticationStateProvider AuthStateProvider
+
+<div class="container mt-4">
+    @* --- HEADER SECTION --- *@
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h2 class="fw-bold">My Earnings</h2>
+        @* Displays the calculated sum of all earnings *@
+        <div class="card bg-primary text-white p-3 shadow-sm">
+            <h5 class="mb-0">Total Balance: $@totalEarnings.ToString("0.00")</h5>
+        </div>
+    </div>
+
+    @* --- LOADING STATE --- *@
+    @if (isLoading)
+    {
+        <div class="text-center py-5">
+            <div class="spinner-border text-primary" role="status"></div>
+            <p class="mt-2">Calculating your earnings...</p>
+        </div>
+    }
+    @* --- EMPTY STATE --- *@
+    else if (!groupedEarnings.Any())
+    {
+        <div class="alert alert-info text-center">
+            <p class="mb-0">No earnings recorded yet. Start driving to see your revenue!</p>
+        </div>
+    }
+    @* --- DATA TABLE --- *@
+    else
+    {
+        <div class="table-responsive shadow-sm rounded">
+            <table class="table table-hover bg-white">
+                <thead class="table-dark">
+                    <tr>
+                        <th>Date</th>
+                        <th>Ride Type</th>
+                        <th>Method</th>
+                        <th class="text-end">Amount</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @* 🟢 Loop through the PROCESSED list (Grouped by Transaction) *@
+                    @* This ensures split payments (like Group Rides) appear as one entry *@
+                    @foreach (var item in groupedEarnings)
+                    {
+                        <tr>
+                            <td>@item.Date.ToString("dd MMM yyyy, HH:mm")</td>
+                            <td>
+                                @* Logic to display Refunds visually *@
+                                @if (item.Amount < 0)
+                                {
+                                    <span class="badge bg-danger">Refund</span>
+                                }
+                                else
+                                {
+                                    @* Display Badge based on Ride Type (Subscription, Group, Single) *@
+                                    <span class="badge @GetBadgeClass(item.Type)">
+                                        @(item.Type == "RecurringPlan" ? "Subscription" :
+                                                                    item.Type == "GroupBooking" ? "Group Ride" : "Single Ride")
+
+                                        @* 🟢 Show item count if multiple payments were merged (e.g. "20 rides") *@
+                                        @if (item.Count > 1)
+                                        {
+                                            <span class="ms-1 opacity-75">(@item.Count rides)</span>
+                                        }
+                                    </span>
+                                }
+                            </td>
+                            <td>@item.Method</td>
+                            @* Color code the amount: Red for negative (refunds), Green for positive *@
+                            <td class="text-end fw-bold @(item.Amount < 0 ? "text-danger" : "text-success")">
+                                @(item.Amount < 0 ? "-" : "+") $@Math.Abs(item.Amount).ToString("0.00")
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+@code {
+    // 🟢 1. VIEW MODEL CLASS
+    // Used to flatten and aggregate data for the UI so we don't display 20 separate lines for one bulk payment
+    private class EarningsGroup
+    {
+        public DateTime Date { get; set; }
+        public string Type { get; set; }
+        public string Method { get; set; }
+        public decimal Amount { get; set; }
+        public int Count { get; set; }
+    }
+
+    // State Variables
+    private List<EarningsGroup> groupedEarnings = new();
+    private decimal totalEarnings = 0;
+    private bool isLoading = true;
+    private string? userId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Get Current Logged-in User
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        userId = authState.User.FindFirst(c => c.Type == ClaimTypes.NameIdentifier)?.Value;
+
+        if (!string.IsNullOrEmpty(userId))
+        {
+            // 🟢 2. FETCH RAW DATA
+            // Join Payments with RideRequests to filter only payments belonging to THIS driver
+            var rawPayments = await (from p in DbContext.Payments
+                                     join r in DbContext.RideRequests on p.BookingId equals r.Id
+                                     where r.DriverId == userId
+                                     orderby p.PaymentTime descending
+                                     select p).ToListAsync();
+
+            // Calculate Grand Total
+            totalEarnings = rawPayments.Sum(p => p.Amount);
+
+            // 🟢 3. GROUPING LOGIC
+            // Merge payments that share the same 'TransactionReference'.
+            // This turns 10 entries of $10.00 into 1 entry of $100.00 for cleaner display.
+            groupedEarnings = rawPayments
+                .GroupBy(p => p.TransactionReference)
+                .Select(g => new EarningsGroup
+                {
+                    Date = g.First().PaymentTime,
+                    Type = g.First().PaymentType,
+                    Method = g.First().PaymentMethod,
+                    Amount = g.Sum(p => p.Amount), // Sums up individual amounts
+                    Count = g.Count() // Tracks how many rides were in this bundle
+                })
+                .ToList();
+        }
+
+        isLoading = false;
+    }
+
+    // Helper to determine CSS class for badges based on PaymentType string
+    private string GetBadgeClass(string? type) => type switch
+    {
+        "RecurringPlan" => "bg-info text-dark",
+        "GroupBooking" => "bg-warning text-dark",
+        "Refund" => "bg-danger",
+        _ => "bg-secondary"
+    };
+}

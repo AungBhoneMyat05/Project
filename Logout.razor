@@ -1,0 +1,15 @@
+﻿@page "/logout"
+@using Microsoft.AspNetCore.Identity
+@inject SignInManager<RideNow.Domain.RideNowUser> SignInManager
+@inject NavigationManager NavigationManager
+
+@code {
+    protected override async Task OnInitializedAsync()
+    {
+        // 1. Sign out the user
+        await SignInManager.SignOutAsync();
+
+        // 2. Force the browser to reload the Home page (clears the cookie)
+        NavigationManager.NavigateTo("/", forceLoad: true);
+    }
+}

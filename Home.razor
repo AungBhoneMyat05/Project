@@ -1,0 +1,164 @@
+﻿@page "/"
+@* Link to external CSS and Fonts *@
+<link href="css/LandingPageCP.css" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@600;800&family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet" />
+
+<PageTitle>RideNow - Your Ride, Anytime. Anywhere.</PageTitle>
+
+<div class="landing-container">
+    @* Background visual elements *@
+    <div class="bg-grid"></div>
+    <div class="bg-gradient"></div>
+
+    @* --- NAVBAR --- *@
+    @* Main navigation header with logo and links to sections *@
+    <header class="landing-navbar">
+        <div class="logo">
+            <span class="logo-icon">⚡</span>
+            <span>RideNow</span>
+        </div>
+        <nav>
+            <a href="#home">Home</a>
+            <a href="#about">About</a>
+            <a href="#contact">Contact</a>
+            <a href="/login" class="nav-login">Login</a>
+        </nav>
+    </header>
+
+    @* --- HERO SECTION --- *@
+    @* The main landing area with the primary value proposition and call-to-action buttons *@
+    <section class="landing-hero" id="home">
+        <div class="hero-content">
+            <div class="hero-badge">Fast · Safe · Reliable</div>
+            <h1 class="hero-title">
+                <span class="title-line">Your Ride,</span>
+                <span class="title-line accent">Anytime.</span>
+                <span class="title-line">Anywhere.</span>
+            </h1>
+            <p class="hero-description">
+                Fast, safe, and reliable car transport at your fingertips.
+                Experience the future of urban mobility.
+            </p>
+
+            @* Call-to-Action Buttons *@
+            <div class="hero-buttons">
+                <button class="primary-btn" onclick="window.location.href='/SignUp'">
+                    <span>Get Started</span>
+                    <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+                        <path d="M7.5 15L12.5 10L7.5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                </button>
+                <button class="secondary-btn" onclick="window.location.href='/login'">
+                    Sign In
+                </button>
+            </div>
+
+            @* Quick Statistics *@
+            <div class="stats-grid">
+                <div class="stat-item">
+                    <div class="stat-number">50K+</div>
+                    <div class="stat-label">Active Riders</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-number">1M+</div>
+                    <div class="stat-label">Trips Completed</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-number">4.9★</div>
+                    <div class="stat-label">Average Rating</div>
+                </div>
+            </div>
+        </div>
+
+        @* Hero Image / Map Visual *@
+        <div class="hero-visual">
+            <div class="map-container">
+                <iframe src="https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d3988.790610530706!2d103.93046031475404!3d1.343400099017684!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x31da3d5395a920d3%3A0x6cd97e86058b8975!2sTemasek%20Polytechnic!5e0!3m2!1sen!2ssg!4v1677654321098!5m2!1sen!2ssg"
+                        width="100%"
+                        height="100%"
+                        style="border:0;"
+                        allowfullscreen=""
+                        loading="lazy"
+                        referrerpolicy="no-referrer-when-downgrade">
+                </iframe>
+                <div class="map-overlay"></div>
+            </div>
+            <div class="location-pulse"></div>
+        </div>
+    </section>
+
+    @* --- FEATURES SECTION --- *@
+    @* Highlights key app features like Recurring Rides and Group Booking *@
+    <section class="features-section" id="about">
+        <h2 class="section-title">Why Choose RideNow</h2>
+        <div class="feature-cards">
+            @* Feature 1: Easy Booking *@
+            <a href="/EasyBooking" class="feature-card">
+                <div class="feature-icon">📱</div>
+                <h3>Easy Booking</h3>
+                <p>Book your ride in seconds with our intuitive app interface.</p>
+            </a>
+
+            @* Feature 2: Recurring Rides (Updated) *@
+            <a href="/RecurringRides" class="feature-card">
+                <div class="feature-icon">📅</div>
+                <h3>Recurring Rides</h3>
+                <p>Automate your daily commute. Schedule once, ride every day hassle-free.</p>
+            </a>
+
+            @* Feature 3: Group Booking (Updated) *@
+            <a href="/GroupBooking" class="feature-card">
+                <div class="feature-icon">👥</div>
+                <h3>Group Booking</h3>
+                <p>Organize trips for friends or teams easily. Ride together, arrive together.</p>
+            </a>
+
+            @* Feature 4: Member Discounts *@
+            <a href="/MemberDiscount" class="feature-card">
+                <div class="feature-icon">💎</div>
+                <h3>Member Discounts</h3>
+                <p>Exclusive rewards and savings for our loyal members.</p>
+            </a>
+        </div>
+    </section>
+
+    @* --- FOOTER SECTION --- *@
+    @* Footer containing brand info, links, and copyright *@
+    <footer class="landing-footer" id="contact">
+        <div class="footer-content">
+            <div class="footer-brand">
+                <div class="logo">
+                    <span class="logo-icon">⚡</span>
+                    <span>RideNow</span>
+                </div>
+                <p>Your trusted ride partner</p>
+            </div>
+
+            @* Footer Navigation Links *@
+            <div class="footer-links">
+                <div class="footer-column">
+                    <h4>Company</h4>
+                    <a href="#about">About Us</a>
+                    <a href="#careers">Careers</a>
+                    <a href="#press">Press</a>
+                </div>
+                <div class="footer-column">
+                    <h4>Support</h4>
+                    <a href="#help">Help Center</a>
+                    <a href="#safety">Safety</a>
+                    <a href="#contact">Contact</a>
+                </div>
+                <div class="footer-column">
+                    <h4>Legal</h4>
+                    <a href="#terms">Terms</a>
+                    <a href="#privacy">Privacy</a>
+                    <a href="#cookies">Cookies</a>
+                </div>
+            </div>
+        </div>
+
+        <div class="footer-bottom">
+            <p>© 2026 RideNow. All rights reserved.</p>
+        </div>
+    </footer>
+</div>

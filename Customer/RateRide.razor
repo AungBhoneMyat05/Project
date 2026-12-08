@@ -1,0 +1,148 @@
+﻿@page "/rate-ride/{RideId:int}"
+@rendermode InteractiveServer
+@using RideNow.Domain
+@using RideNow.Data
+@using Microsoft.EntityFrameworkCore
+@using Microsoft.AspNetCore.Authorization
+
+@* --- CONFIGURATION & SECURITY --- *@
+@* Restricts access to users with the 'Customer' role only *@
+@attribute [Authorize(Roles = "Customer")]
+@* Injects the Database Factory for data access *@
+@inject IDbContextFactory<RideNowContext> DbFactory
+@* Injects Navigation Manager for redirecting the user *@
+@inject NavigationManager NavigationManager
+
+<div class="container mt-5" style="max-width: 500px;">
+    <div class="card shadow text-center">
+        @* --- HEADER --- *@
+        <div class="card-header bg-primary text-white">
+            <h4 class="mb-0">Rate Your Driver</h4>
+        </div>
+        <div class="card-body p-4">
+
+            @* --- CONDITIONAL UI: SUCCESS STATE --- *@
+            @* This block renders ONLY after the review has been successfully saved to the database *@
+            @if (isSubmitted)
+            {
+                <div class="py-4">
+                    <div class="display-1 text-success mb-3">🎉</div>
+                    <h3>Thank You!</h3>
+                    <p>Your feedback has been recorded.</p>
+                    <button class="btn btn-primary mt-3" @onclick="GoHome">Return to Home</button>
+                </div>
+            }
+            @* --- CONDITIONAL UI: RATING FORM --- *@
+            @* This block renders when the user lands on the page to submit a review *@
+            else
+            {
+                <div class="mb-4">
+                    <div class="driver-avatar mb-3" style="font-size: 3rem;">🧑‍✈️</div>
+                    <h5>How was your ride?</h5>
+                    @* Displays the driver's name fetched in OnInitializedAsync *@
+                    <p class="text-muted">Your driver @(driverName ?? "") would love to know.</p>
+                </div>
+
+                @* --- INTERACTIVE STAR RATING --- *@
+                <div class="mb-4" style="cursor: pointer;">
+                    @* Loops 5 times to create 5 star icons *@
+                    @for (int i = 1; i <= 5; i++)
+                    {
+                        int star = i;
+                        @* Dynamic Styling: 
+                           If current 'rating' is greater than or equal to this star's index, color it Gold (#ffc107).
+                           Otherwise, color it Grey (#e4e5e9).
+                           OnClick updates the 'rating' variable.
+                        *@
+                        <span style="font-size: 2.5rem; color: @(rating >= star ? "#ffc107" : "#e4e5e9");"
+                              @onclick="() => rating = star">★</span>
+                    }
+                </div>
+
+                @* --- COMMENT INPUT --- *@
+                @* Binds the text area value to the 'comment' C# variable *@
+                <textarea class="form-control mb-3" rows="3"
+                          placeholder="Write a comment (optional)..."
+                          @bind="comment"></textarea>
+
+                @* --- ACTION BUTTONS --- *@
+                <div class="d-grid gap-2">
+                    @* Submit button is disabled until a star rating is selected (rating > 0) *@
+                    <button class="btn btn-primary btn-lg" @onclick="SubmitReview" disabled="@(rating == 0)">
+                        Submit Review
+                    </button>
+                    @* Allows user to skip rating and return home *@
+                    <button class="btn btn-outline-secondary" @onclick="GoHome">
+                        Not Now
+                    </button>
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    // Captures the RideId from the URL parameter
+    [Parameter] public int RideId { get; set; }
+
+    // State variables for form inputs
+    private int rating = 0;
+    private string comment = "";
+
+    // State variables for display and logic
+    private string? driverName;
+    private string? driverId;
+    private bool isSubmitted = false;
+
+    // --- INITIALIZATION LOGIC ---
+    protected override async Task OnInitializedAsync()
+    {
+        using var context = DbFactory.CreateDbContext();
+
+        // 1. Fetch the Ride details using the URL Parameter
+        var ride = await context.RideRequests.FindAsync(RideId);
+
+        // 2. If ride exists, fetch the associated Driver's details to display their name
+        if (ride != null)
+        {
+            driverId = ride.DriverId;
+            var driver = await context.Users.FindAsync(driverId);
+            if (driver != null) driverName = $"{driver.FirstName} {driver.LastName}";
+        }
+    }
+
+    // --- SUBMISSION LOGIC ---
+    private async Task SubmitReview()
+    {
+        // Validation: Ensure at least 1 star is selected
+        if (rating == 0) return;
+
+        using var context = DbFactory.CreateDbContext();
+
+        // Create new Review entity
+        var review = new Review
+        {
+            RideRequestId = RideId,
+            Rating = rating,
+            Comment = comment,
+            DriverId = driverId,
+            ReviewerId = "Customer", // Currently hardcoded string
+            DateCreated = DateTime.Now,
+            DateUpdated = DateTime.Now
+        };
+
+        // Save to Database
+        context.Reviews.Add(review);
+        await context.SaveChangesAsync();
+
+        // Update UI state to show the "Thank You" message
+        isSubmitted = true;
+    }
+
+    // --- NAVIGATION LOGIC ---
+    private void GoHome()
+    {
+        // Redirects user without saving if they click "Not Now" or after success
+        NavigationManager.NavigateTo("/customer/home");
+    }
+}

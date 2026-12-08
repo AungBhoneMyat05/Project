@@ -1,0 +1,17 @@
+﻿@page "/access-denied"
+@inject NavigationManager NavigationManager
+
+<div class="container text-center" style="margin-top: 50px;">
+    <h1 class="text-danger">Access Denied</h1>
+    <p class="lead">You do not have permission to access this resource.</p>
+    <p>
+        <button class="btn btn-primary" @onclick="GoHome">Return Home</button>
+    </p>
+</div>
+
+@code {
+    private void GoHome()
+    {
+        NavigationManager.NavigateTo("/");
+    }
+}

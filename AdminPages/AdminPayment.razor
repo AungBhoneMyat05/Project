@@ -1,0 +1,281 @@
+﻿@page "/admin/payments"
+@using Microsoft.AspNetCore.Authorization
+@using RideNow.Data
+@using RideNow.Domain
+@using Microsoft.EntityFrameworkCore
+@attribute [Authorize(Roles = "Admin")]
+@inject IDbContextFactory<RideNowContext> DbFactory
+
+<div class="container-fluid mt-4">
+    @* --- HEADER SECTION --- *@
+    @* Displays the page title and a summary card for Total Revenue *@
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h3 class="fw-bold">💰 Payment Transactions</h3>
+
+        @* Total Revenue Card: Dynamically displays the sum of all transaction amounts *@
+        <div class="bg-white p-2 px-3 rounded border shadow-sm">
+            <span class="text-muted small me-2">TOTAL REVENUE:</span>
+            <span class="text-success fw-bold fs-5">$@totalRevenue.ToString("N2")</span>
+        </div>
+    </div>
+
+    @* --- FILTER CONTROLS --- *@
+    @* Buttons to filter the transaction list by status (All, Completed, Pending/Failed) *@
+    <div class="mb-3">
+        <button class="btn btn-sm @(currentFilter == null ? "btn-secondary" : "btn-outline-secondary") me-2" @onclick="() => FilterBy(null)">All</button>
+        <button class="btn btn-sm @(currentFilter == "Completed" ? "btn-success" : "btn-outline-success") me-2" @onclick='() => FilterBy("Completed")'>Completed</button>
+        <button class="btn btn-sm @(currentFilter == "Pending" ? "btn-danger" : "btn-outline-danger")" @onclick='() => FilterBy("Pending")'>Pending/Failed</button>
+    </div>
+
+    @* --- TRANSACTIONS LIST CARD --- *@
+    <div class="card shadow-sm border-0">
+        <div class="card-body p-0">
+            @* Loading State *@
+            @if (payments == null)
+            {
+                <div class="p-5 text-center">
+                    <div class="spinner-border text-primary" role="status"></div>
+                    <p class="mt-2 text-muted">Loading transactions...</p>
+                </div>
+            }
+            @* Empty State (No payments match the current filter) *@
+            else if (!payments.Any())
+            {
+                <div class="p-5 text-center text-muted">No payments found matching this criteria.</div>
+            }
+            @* Data Table State *@
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Date & Time</th>
+                                <th>Customer</th>
+                                <th>Type</th>
+                                <th>Transaction Ref</th>
+                                <th>Method</th>
+                                <th>Promotion</th>
+                                <th class="text-end">Amount</th>
+                                <th class="text-center">Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var p in payments)
+                            {
+                                <tr>
+                                    @* Column 1: Date & Time *@
+                                    <td>
+                                        <span class="fw-bold">@p.PaymentTime.ToString("dd MMM yyyy")</span><br />
+                                        <small class="text-muted">@p.PaymentTime.ToString("HH:mm")</small>
+                                    </td>
+                                    @* Column 2: Customer Info *@
+                                    <td>
+                                        <span class="fw-bold">@p.CustomerName</span><br />
+                                        <small class="text-muted">ID: @(p.CustomerId?.Length > 8 ? p.CustomerId.Substring(0, 8) + "..." : p.CustomerId)</small>
+                                    </td>
+                                    @* Column 3: Payment Type (Subscription, Group, or Single) *@
+                                    <td>
+                                        @if (p.PaymentType == "RecurringPlan")
+                                        {
+                                            <span class="badge bg-info text-dark">
+                                                Subscription
+                                                @* Show count if multiple items are bundled *@
+                                                @if (p.RideCount > 1)
+                                                {
+                                                    <span class="ms-1 border-start border-dark ps-1">@p.RideCount rides</span>
+                                                }
+                                            </span>
+                                        }
+                                        else if (p.PaymentType == "GroupBooking")
+                                        {
+                                            <span class="badge bg-warning text-dark">
+                                                Group Ride
+                                                @if (p.RideCount > 1)
+                                                {
+                                                    <span class="ms-1 border-start border-dark ps-1">@p.RideCount cars</span>
+                                                }
+                                            </span>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge bg-light text-dark border">Single Ride</span>
+                                        }
+                                    </td>
+
+                                    @* Column 4: Transaction Reference *@
+                                    <td>
+                                        <code class="text-primary fw-bold">#@(string.IsNullOrEmpty(p.TransactionReference) ? "NO-REF" : p.TransactionReference)</code>
+                                        @* Show Booking ID only for single items *@
+                                        @if (p.RideCount == 1)
+                                        {
+                                            <br />
+                                            <small class="text-muted">Booking ID: @p.BookingId</small>
+                                        }
+                                    </td>
+                                    @* Column 5: Payment Method (e.g. Credit Card, PayNow) *@
+                                    <td>
+                                        <i class="bi @GetMethodIcon(p.PaymentMethod) me-1"></i> @p.PaymentMethod
+                                    </td>
+                                    @* Column 6: Promotions/Vouchers applied *@
+                                    <td>
+                                        @if (!string.IsNullOrEmpty(p.VoucherCode))
+                                        {
+                                            <div class="d-flex flex-column">
+                                                <span class="badge bg-soft-success text-success border border-success mb-1">
+                                                    <i class="bi bi-tag-fill me-1"></i> @p.VoucherCode
+                                                </span>
+                                                <small class="text-success fw-bold">-$@p.Discount.ToString("0.00")</small>
+                                            </div>
+                                        }
+                                        else
+                                        {
+                                            <span class="text-muted small">None</span>
+                                        }
+                                    </td>
+                                    @* Column 7: Amount (Handles refunds visually with red text) *@
+                                    <td class="text-end fw-bold @(p.Amount < 0 ? "text-danger" : "")">
+                                        @if (p.Amount < 0)
+                                        {
+                                            <span>- $@Math.Abs(p.Amount).ToString("N2")</span>
+                                            <div class="small text-danger" style="font-size: 0.75rem;">Refunded</div>
+                                        }
+                                        else
+                                        {
+                                            <span>$@p.Amount.ToString("N2")</span>
+                                            @if (p.Discount > 0)
+                                            {
+                                                <div class="small text-success" style="font-size: 0.75rem;">(Saved $@p.Discount.ToString("0.00"))</div>
+                                            }
+                                        }
+                                    </td>
+                                    @* Column 8: Status Badge *@
+                                    <td class="text-center">
+                                        <span class="badge rounded-pill @(p.PaymentStatus == "Completed" ? "bg-success" : "bg-danger")">
+                                            @p.PaymentStatus
+                                        </span>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    // Stores the currently filtered list shown in the table
+    private List<PaymentDisplayVM> payments = new();
+    // Stores ALL loaded payments (source of truth)
+    private List<PaymentDisplayVM> allPayments = new();
+    private decimal totalRevenue = 0;
+    private string? currentFilter = null;
+
+    protected override async Task OnInitializedAsync()
+    {
+        using var context = DbFactory.CreateDbContext();
+
+        // 1. Fetch RAW transaction data
+        // Joins Payments, RideRequests, Users, and Vouchers to build a complete picture
+        var rawTransactions = await (from p in context.Payments
+                                     join r in context.RideRequests on p.BookingId equals r.Id
+                                     join u in context.Users on r.CustomerId equals u.Id
+
+                                     // Left Join for Voucher usage info
+                                     join vu in context.VoucherUsage on r.Id equals vu.RideRequestId into vuGroup
+                                     from vu in vuGroup.DefaultIfEmpty()
+                                     join v in context.Vouchers on vu.VoucherId equals v.Id into vGroup
+                                     from v in vGroup.DefaultIfEmpty()
+
+                                     select new PaymentDisplayVM
+                                     {
+                                         Id = p.Id,
+                                         BookingId = p.BookingId,
+                                         Amount = p.Amount,
+                                         Discount = p.Discount,
+                                         PaymentMethod = p.PaymentMethod,
+                                         PaymentStatus = p.PaymentStatus,
+                                         PaymentTime = p.PaymentTime,
+                                         TransactionReference = p.TransactionReference,
+                                         PaymentType = p.PaymentType,
+                                         CustomerName = u.UserName ?? "Unknown",
+                                         CustomerId = u.Id,
+                                         VoucherCode = v.Code
+                                         // RideCount defaults to 1
+                                     })
+                                     .AsNoTracking()
+                                     .OrderByDescending(p => p.PaymentTime)
+                                     .ToListAsync();
+
+        // 2. GROUPING LOGIC (The Fix for Bundles)
+        // Groups raw lines by TransactionReference to merge split payments (e.g. Group Rides) into single rows
+        allPayments = rawTransactions
+            .GroupBy(t => t.TransactionReference)
+            .Select(g => new PaymentDisplayVM
+            {
+                // Inherit common details from the first record in the group
+                Id = g.First().Id,
+                BookingId = g.First().BookingId,
+                PaymentMethod = g.First().PaymentMethod,
+                PaymentStatus = g.First().PaymentStatus,
+                PaymentTime = g.First().PaymentTime,
+                TransactionReference = g.Key,
+                PaymentType = g.First().PaymentType,
+                CustomerName = g.First().CustomerName,
+                CustomerId = g.First().CustomerId,
+                VoucherCode = g.First().VoucherCode,
+
+                // SUM up the money fields to show total transaction value
+                Amount = g.Sum(x => x.Amount),
+                Discount = g.Sum(x => x.Discount),
+
+                // Calculate total items in this bundle
+                RideCount = g.Count()
+            })
+            .ToList();
+
+        // Initialize view with all data
+        payments = allPayments;
+        // Calculate total revenue from only "Completed" transactions
+        totalRevenue = allPayments.Where(p => p.PaymentStatus == "Completed").Sum(p => p.Amount);
+    }
+
+    // Handles filtering logic when buttons are clicked
+    private void FilterBy(string? status)
+    {
+        currentFilter = status;
+        if (status == null) payments = allPayments;
+        else payments = allPayments.Where(p => p.PaymentStatus == status).ToList();
+    }
+
+    // Helper to get Bootstrap icons based on payment method string
+    private string GetMethodIcon(string? method) => method switch
+    {
+        "CreditCard" => "bi-credit-card",
+        "PayNow" => "bi-qr-code-scan",
+        "Cash" => "bi-cash-stack",
+        _ => "bi-wallet2"
+    };
+
+    // ViewModel class to shape data for display
+    public class PaymentDisplayVM
+    {
+        public int Id { get; set; }
+        public int BookingId { get; set; }
+        public decimal Amount { get; set; }
+        public string? VoucherCode { get; set; }
+        public decimal Discount { get; set; }
+        public string? PaymentMethod { get; set; }
+        public string? PaymentStatus { get; set; }
+        public DateTime PaymentTime { get; set; }
+        public string? TransactionReference { get; set; }
+        public string? PaymentType { get; set; }
+        public string CustomerName { get; set; } = "";
+        public string? CustomerId { get; set; }
+
+        // New property to track how many items are in a grouped transaction
+        public int RideCount { get; set; } = 1;
+    }
+}

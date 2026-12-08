@@ -1,0 +1,212 @@
+﻿@page "/customer/home"
+@rendermode InteractiveServer
+@using Microsoft.AspNetCore.Authorization
+@using RideNow.Domain
+@using RideNow.Data
+@using Microsoft.EntityFrameworkCore
+@using System.Security.Claims
+@attribute [Authorize(Roles = "Customer")]
+@inject IDbContextFactory<RideNowContext> DbFactory
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager NavigationManager
+
+<div class="home-wrapper fade-in">
+    @* --- HEADER SECTION --- *@
+    <div class="header-section d-flex justify-content-between align-items-center mb-5">
+        <div>
+            <h1 class="fw-bold display-6 mb-1">Hello, @customerName!</h1>
+            <p class="text-muted">Where would you like to go today?</p>
+        </div>
+        <div class="profile-icon">
+            <i class="bi bi-person-circle"></i>
+        </div>
+    </div>
+
+    <div class="row g-4">
+        @* --- LEFT COLUMN: MAIN ACTIONS --- *@
+        <div class="col-lg-8">
+            <div class="card main-booking-card mb-4 shadow-sm" @onclick='() => NavigationManager.NavigateTo("/book-ride")'>
+                <div class="card-body p-4 d-flex justify-content-between align-items-center">
+                    <div class="hero-text">
+                        <span class="badge bg-primary mb-2">Instant Booking</span>
+                        <h2 class="fw-bold text-white">Book a New Ride</h2>
+                        <p class="text-white-50">Find a driver in your area right now.</p>
+                        <button class="btn btn-light rounded-pill px-4 fw-bold mt-2">Book Now</button>
+                    </div>
+                    <div class="hero-visual">
+                        <i class="bi bi-map-fill text-white opacity-25"></i>
+                    </div>
+                </div>
+            </div>
+
+            <div class="row g-4">
+                <div class="col-md-6">
+                    <div class="card action-sub-card p-4 shadow-sm" @onclick='() => NavigationManager.NavigateTo("customer/recurring-rides")'>
+                        <div class="icon-box bg-blue-soft mb-3">
+                            <i class="bi bi-calendar-check text-primary"></i>
+                        </div>
+                        <h4 class="fw-bold">Scheduled Commute</h4>
+                        <p class="text-muted small">Choose a plan, set your schedule, and let us handle the rest.</p>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="card action-sub-card p-4 shadow-sm" @onclick='() => NavigationManager.NavigateTo("/group-booking")'>
+                        <div class="icon-box bg-green-soft mb-3">
+                            <i class="bi bi-people-fill text-success"></i>
+                        </div>
+                        <h4 class="fw-bold">Group Booking</h4>
+                        <p class="text-muted small">Book multiple vehicles in one tap and keep the whole crew together.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        @* --- RIGHT COLUMN: RECENT HISTORY --- *@
+        <div class="col-lg-4">
+            <div class="sidebar-section">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h6 class="section-label mb-0">Recent Activity</h6>
+                    <button class="btn btn-link btn-sm text-decoration-none p-0" @onclick='() => NavigationManager.NavigateTo("/history")'>View All</button>
+                </div>
+
+                @if (recentRides.Any())
+                {
+                    <div class="card border-0 shadow-sm rounded-4 overflow-hidden">
+                        <div class="list-group list-group-flush">
+                            @foreach (var ride in recentRides)
+                            {
+                                <div class="list-group-item p-3 border-bottom-0">
+                                    <div class="d-flex justify-content-between align-items-center">
+                                        <div class="text-truncate me-2">
+                                            <div class="fw-bold small text-truncate">@ride.DropoffLocation</div>
+                                            <div class="x-small text-muted">ID: #@ride.Id</div>
+                                        </div>
+                                        <div class="fw-bold text-dark">$@ride.Price.ToString("0.00")</div>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    <div class="text-center py-5 bg-light rounded-4">
+                        <i class="bi bi-clock-history text-muted mb-2 d-block fs-2"></i>
+                        <p class="small text-muted mb-0">No recent rides found.</p>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+    .home-wrapper {
+        max-width: 1100px;
+        margin: 2rem auto;
+    }
+
+    .fade-in {
+        animation: fadeIn 0.5s ease-in;
+    }
+
+    @@keyframes fadeIn {
+        from {
+            opacity: 0;
+            transform: translateY(10px);
+        }
+
+        to {
+            opacity: 1;
+            transform: translateY(0);
+        }
+    }
+
+    .main-booking-card {
+        background: linear-gradient(135deg, #1e293b 0%, #334155 100%);
+        border: none;
+        border-radius: 24px;
+        cursor: pointer;
+        transition: transform 0.2s;
+        overflow: hidden;
+    }
+
+        .main-booking-card:hover {
+            transform: scale(1.01);
+        }
+
+    .hero-visual i {
+        font-size: 5rem;
+        margin-right: -10px;
+    }
+
+    .action-sub-card {
+        border-radius: 20px;
+        border: 1px solid #f1f5f9;
+        cursor: pointer;
+        transition: all 0.2s;
+    }
+
+        .action-sub-card:hover {
+            border-color: #3b82f6;
+            background-color: #f8fafc;
+        }
+
+    .icon-box {
+        width: 45px;
+        height: 45px;
+        border-radius: 12px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .bg-blue-soft {
+        background: #eff6ff;
+    }
+
+    .bg-green-soft {
+        background: #f0fdf4;
+    }
+
+    .section-label {
+        text-transform: uppercase;
+        font-size: 0.75rem;
+        font-weight: 800;
+        color: #94a3b8;
+    }
+
+    .x-small {
+        font-size: 0.7rem;
+    }
+
+    .profile-icon {
+        font-size: 2.5rem;
+        color: #cbd5e1;
+    }
+</style>
+
+@code {
+    private string customerName = "User";
+    private List<RideRequest> recentRides = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var userId = authState.User.FindFirst(c => c.Type == ClaimTypes.NameIdentifier)?.Value;
+
+        if (string.IsNullOrEmpty(userId)) return;
+
+        using var context = DbFactory.CreateDbContext();
+
+        var dbUser = await context.Users.FindAsync(userId);
+        customerName = dbUser?.FirstName ?? "User";
+
+        // Fetch completed rides for history
+        recentRides = await context.RideRequests
+            .Where(r => r.CustomerId == userId && (r.Status == "Completed" || r.Status == "Paid"))
+            .OrderByDescending(r => r.Id)
+            .Take(5)
+            .ToListAsync();
+    }
+}

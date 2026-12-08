@@ -1,0 +1,309 @@
+﻿@page "/admin/riderequests"
+@rendermode InteractiveServer
+@using Microsoft.EntityFrameworkCore
+@using RideNow.Domain
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize(Roles = "Admin")]
+@inject IDbContextFactory<RideNow.Data.RideNowContext> DbFactory
+
+<PageTitle>Ride Requests - Admin</PageTitle>
+
+<div class="container-fluid py-4 bg-light min-vh-100">
+    <div class="container" style="max-width: 1400px;">
+
+        @* --- HEADER SECTION --- *@
+        @* Displays the page title and a Refresh button to manually reload data *@
+        <div class="d-flex justify-content-between align-items-center mb-4">
+            <div>
+                <h3 class="fw-bold text-dark mb-0">Ride Management</h3>
+                <p class="text-muted mb-0">Overview of all trip requests.</p>
+            </div>
+            <div class="d-flex gap-2">
+                <button class="btn btn-outline-secondary btn-sm" @onclick="LoadRideRequests">
+                    <i class="bi bi-arrow-clockwise"></i> Refresh
+                </button>
+            </div>
+        </div>
+
+        @* --- STATS ROW --- *@
+        @* Displays four cards with counts for different ride statuses: Pending, Accepted, Completed, Cancelled *@
+        <div class="row g-3 mb-4">
+            @* Pending Stats Card (Yellow) *@
+            <div class="col-md-3">
+                <div class="card border-0 shadow-sm bg-warning bg-opacity-10 h-100">
+                    <div class="card-body d-flex align-items-center">
+                        <div class="rounded-circle bg-warning text-white p-3 me-3"><i class="bi bi-hourglass-split fs-4"></i></div>
+                        <div>
+                            <h3 class="fw-bold mb-0 text-dark">@pendingCount</h3>
+                            <small class="text-uppercase text-muted fw-bold" style="font-size: 0.7rem;">Pending</small>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            @* Accepted Stats Card (Blue/Info) *@
+            <div class="col-md-3">
+                <div class="card border-0 shadow-sm bg-info bg-opacity-10 h-100">
+                    <div class="card-body d-flex align-items-center">
+                        <div class="rounded-circle bg-info text-white p-3 me-3"><i class="bi bi-check2-circle fs-4"></i></div>
+                        <div>
+                            <h3 class="fw-bold mb-0 text-dark">@acceptedCount</h3>
+                            <small class="text-uppercase text-muted fw-bold" style="font-size: 0.7rem;">Accepted</small>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            @* Completed Stats Card (Green) *@
+            <div class="col-md-3">
+                <div class="card border-0 shadow-sm bg-success bg-opacity-10 h-100">
+                    <div class="card-body d-flex align-items-center">
+                        <div class="rounded-circle bg-success text-white p-3 me-3"><i class="bi bi-flag-fill fs-4"></i></div>
+                        <div>
+                            <h3 class="fw-bold mb-0 text-dark">@completedCount</h3>
+                            <small class="text-uppercase text-muted fw-bold" style="font-size: 0.7rem;">Completed</small>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            @* Cancelled Stats Card (Red) *@
+            <div class="col-md-3">
+                <div class="card border-0 shadow-sm bg-danger bg-opacity-10 h-100">
+                    <div class="card-body d-flex align-items-center">
+                        <div class="rounded-circle bg-danger text-white p-3 me-3"><i class="bi bi-x-lg fs-4"></i></div>
+                        <div>
+                            <h3 class="fw-bold mb-0 text-dark">@cancelledCount</h3>
+                            <small class="text-uppercase text-muted fw-bold" style="font-size: 0.7rem;">Cancelled</small>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        @* --- FILTERS SECTION --- *@
+        @* Provides inputs to filter the table by Status, Vehicle Type, and Search Query *@
+        <div class="card border-0 shadow-sm mb-4">
+            <div class="card-body p-3">
+                <div class="row g-3 align-items-center">
+                    @* Search Input *@
+                    <div class="col-md-3">
+                        <div class="input-group input-group-sm">
+                            <span class="input-group-text bg-white border-end-0"><i class="bi bi-search text-muted"></i></span>
+                            <input type="text" class="form-control border-start-0" placeholder="Search locations..." @bind="searchQuery" @bind:event="oninput" @onkeyup="ApplyFilters" />
+                        </div>
+                    </div>
+                    @* Status Dropdown *@
+                    <div class="col-md-2">
+                        <select class="form-select form-select-sm" @bind="selectedStatus">
+                            <option value="">All Statuses</option>
+                            <option value="Pending">Pending</option>
+                            <option value="Accepted">Accepted</option>
+                            <option value="Completed">Completed</option>
+                            <option value="Cancelled">Cancelled</option>
+                        </select>
+                    </div>
+                    @* Vehicle Type Dropdown *@
+                    <div class="col-md-2">
+                        <select class="form-select form-select-sm" @bind="selectedCarType">
+                            <option value="">All Vehicles</option>
+                            <option value="Standard">Standard</option>
+                            <option value="Premium">Premium</option>
+                            <option value="Van">Van</option>
+                        </select>
+                    </div>
+                    @* Filter & Reset Buttons *@
+                    <div class="col-md-auto ms-auto">
+                        <button class="btn btn-primary btn-sm px-3" @onclick="ApplyFilters">Filter</button>
+                        <button class="btn btn-light btn-sm px-3 ms-1" @onclick="ClearFilters">Reset</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        @* --- DATA TABLE SECTION --- *@
+        <div class="card border-0 shadow-sm">
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead class="bg-light text-muted small text-uppercase">
+                            <tr>
+                                <th class="ps-4">ID / Time</th>
+                                <th>Status</th>
+                                <th>Route</th>
+                                <th>Users</th>
+                                <th>Vehicle</th>
+                                <th class="text-end pe-4">Fare</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @* Check if any results were found *@
+                            @if (filteredRequests.Count == 0)
+                            {
+                                <tr>
+                                    <td colspan="6" class="text-center py-5 text-muted">
+                                        <i class="bi bi-inbox fs-1 d-block mb-2 opacity-25"></i>
+                                        No rides found matching filters.
+                                    </td>
+                                </tr>
+                            }
+                            else
+                            {
+                                @* Loop through each ride request and display its details *@
+                                @foreach (var request in filteredRequests)
+                                {
+                                    <tr>
+                                        @* Column 1: ID & Timestamp *@
+                                        <td class="ps-4" style="min-width: 140px;">
+                                            <span class="fw-bold text-dark">#@request.Id</span>
+                                            <div class="small text-muted mt-1">@request.RequestTime.ToString("MMM dd")</div>
+                                            <div class="small text-muted">@request.RequestTime.ToString("hh:mm tt")</div>
+                                        </td>
+                                        @* Column 2: Status Badge (Color coded via helper method) *@
+                                        <td>
+                                            <span class="badge rounded-pill fw-normal px-2 py-1 @GetStatusBadgeClass(request.Status)">
+                                                @request.Status
+                                            </span>
+                                        </td>
+                                        @* Column 3: Route Info (Pickup & Dropoff with icons) *@
+                                        <td style="max-width: 300px;">
+                                            <div class="d-flex align-items-center mb-1 text-truncate">
+                                                <i class="bi bi-circle-fill text-success me-2" style="font-size: 6px;"></i>
+                                                <span class="small text-dark" title="@request.PickupLocation">@request.PickupLocation</span>
+                                            </div>
+                                            <div class="d-flex align-items-center text-truncate">
+                                                <i class="bi bi-circle-fill text-danger me-2" style="font-size: 6px;"></i>
+                                                <span class="small text-dark" title="@request.DropoffLocation">@request.DropoffLocation</span>
+                                            </div>
+                                        </td>
+                                        @* Column 4: User IDs (Customer & Driver) *@
+                                        <td>
+                                            <div class="small"><i class="bi bi-person me-1 text-muted"></i>@request.CustomerId</div>
+                                            @if (!string.IsNullOrEmpty(request.DriverId))
+                                            {
+                                                <div class="small text-success"><i class="bi bi-car-front me-1"></i>@request.DriverId</div>
+                                            }
+                                            else
+                                            {
+                                                <div class="small text-muted fst-italic">-- Unassigned --</div>
+                                            }
+                                        </td>
+                                        @* Column 5: Vehicle Type *@
+                                        <td>
+                                            <span class="badge bg-light text-dark border">@request.RequestedCarType</span>
+                                        </td>
+                                        @* Column 6: Price *@
+                                        <td class="text-end pe-4">
+                                            <strong class="text-dark">$@request.Price.ToString("F2")</strong>
+                                        </td>
+                                    </tr>
+                                }
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            @* Table Footer showing count *@
+            <div class="card-footer bg-white border-top py-3">
+                <div class="small text-muted">
+                    Showing <strong>@filteredRequests.Count</strong> of <strong>@rideRequests?.Count</strong> requests
+                </div>
+            </div>
+        </div>
+
+    </div>
+</div>
+
+@code {
+    // Stores all data fetched from DB
+    private List<RideRequest>? rideRequests;
+    // Stores only the data currently visible based on filters
+    private List<RideRequest> filteredRequests = new List<RideRequest>();
+
+    // Filter State Variables
+    private string selectedStatus = "";
+    private string selectedCarType = "";
+    private string searchQuery = "";
+
+    // Stats Counters
+    private int pendingCount = 0;
+    private int acceptedCount = 0;
+    private int completedCount = 0;
+    private int cancelledCount = 0;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadRideRequests();
+    }
+
+    // Fetches fresh data from the database and initializes stats
+    private async Task LoadRideRequests()
+    {
+        using var context = DbFactory.CreateDbContext();
+        rideRequests = await context.RideRequests
+            .OrderByDescending(r => r.RequestTime)
+            .ToListAsync();
+
+        CalculateStatistics();
+        ApplyFilters(); // Ensures the table shows correct data on load
+    }
+
+    // Updates the summary counters at the top of the page
+    private void CalculateStatistics()
+    {
+        if (rideRequests != null)
+        {
+            pendingCount = rideRequests.Count(r => r.Status == "Pending");
+            acceptedCount = rideRequests.Count(r => r.Status == "Accepted");
+            completedCount = rideRequests.Count(r => r.Status == "Completed");
+            cancelledCount = rideRequests.Count(r => r.Status == "Cancelled");
+        }
+    }
+
+    // Applies filters (Search, Status, Type) to the raw data
+    private void ApplyFilters()
+    {
+        if (rideRequests == null) return;
+
+        var query = rideRequests.AsEnumerable();
+
+        if (!string.IsNullOrEmpty(selectedStatus))
+            query = query.Where(r => r.Status.Equals(selectedStatus, StringComparison.OrdinalIgnoreCase));
+
+        if (!string.IsNullOrEmpty(selectedCarType))
+            query = query.Where(r => r.RequestedCarType.Equals(selectedCarType, StringComparison.OrdinalIgnoreCase));
+
+        if (!string.IsNullOrEmpty(searchQuery))
+            query = query.Where(r => r.PickupLocation.Contains(searchQuery, StringComparison.OrdinalIgnoreCase) ||
+                                     r.DropoffLocation.Contains(searchQuery, StringComparison.OrdinalIgnoreCase));
+
+        filteredRequests = query.ToList();
+    }
+
+    // Resets all filters to default state
+    private void ClearFilters()
+    {
+        selectedStatus = "";
+        selectedCarType = "";
+        searchQuery = "";
+        ApplyFilters();
+    }
+
+    // Helper to determine the CSS class for status badges
+    private string GetStatusBadgeClass(string status)
+    {
+        return status switch
+        {
+            "Pending" => "bg-warning text-dark bg-opacity-25",
+            "Accepted" => "bg-info text-dark bg-opacity-25",
+            "Completed" => "bg-success text-success bg-opacity-10",
+            "Cancelled" => "bg-danger text-danger bg-opacity-10",
+            _ => "bg-secondary text-secondary bg-opacity-10"
+        };
+    }
+
+    // (Optional helper) Could be used to format dates if needed later
+    private string FormatToSingaporeTime(DateTime utcDate)
+    {
+        var singaporeZone = TimeZoneInfo.FindSystemTimeZoneById("Singapore Standard Time");
+        var localDate = TimeZoneInfo.ConvertTimeFromUtc(utcDate, singaporeZone);
+        return localDate.ToString("dd MMM hh:mm tt");
+    }
+}

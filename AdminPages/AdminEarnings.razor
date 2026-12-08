@@ -1,0 +1,330 @@
+﻿@page "/admin/earnings"
+@rendermode InteractiveServer
+@using Microsoft.AspNetCore.Authorization
+@using RideNow.Domain
+@using RideNow.Data
+@using Microsoft.EntityFrameworkCore
+@attribute [Authorize(Roles = "Admin")]
+@inject IDbContextFactory<RideNowContext> DbFactory
+
+<div class="container-fluid mt-4">
+    @* --- HEADER SECTION --- *@
+    @* Displays the page title and a summary card for Total System Revenue *@
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h2 class="fw-bold m-0">💰 Driver Revenue Overview</h2>
+            <p class="text-muted">Monitor and manage driver payouts and system commissions.</p>
+        </div>
+        @* Total Revenue Card: Calculates sum of all driver earnings dynamically *@
+        <div class="card border-0 shadow-sm bg-primary text-white p-3 px-4 text-end">
+            <small class="opacity-75 text-uppercase fw-bold">Total System Revenue</small>
+            <h3 class="fw-bold mb-0">$@driverSummaries.Sum(s => s.TotalAmount).ToString("N2")</h3>
+        </div>
+    </div>
+
+    @* --- LOADING & EMPTY STATES --- *@
+    @if (isLoading)
+    {
+        <div class="text-center py-5">
+            <div class="spinner-border text-primary" role="status"></div>
+            <p class="mt-2 text-muted">Analyzing financial records...</p>
+        </div>
+    }
+    else if (!driverSummaries.Any())
+    {
+        <div class="text-center py-5">
+            <i class="bi bi-wallet2 display-1 text-muted opacity-25"></i>
+            <p class="mt-3 text-muted">No earnings data found for completed rides.</p>
+        </div>
+    }
+    else
+    {
+        @* --- DRIVER CARDS (Summaries) --- *@
+        @* Generates a card for each driver showing their total earnings and ride count *@
+        <div class="row">
+            @foreach (var summary in driverSummaries)
+            {
+                <div class="col-md-4 mb-4">
+                    @* Highlights the card if it is currently selected *@
+                    <div class="card shadow-sm border-0 h-100 @(selectedDriverId == summary.DriverId ? "ring-active" : "")">
+                        <div class="card-body">
+                            @* Driver Info Header *@
+                            <div class="d-flex align-items-center mb-3">
+                                <div class="rounded-circle bg-soft-primary p-3 me-3">
+                                    <i class="bi bi-person-badge fs-4 text-primary"></i>
+                                </div>
+                                <div>
+                                    <h5 class="fw-bold mb-0">@summary.DriverName</h5>
+                                    <small class="text-muted">@summary.RideCount Rides Completed</small>
+                                </div>
+                            </div>
+                            @* Earnings & Action Button *@
+                            <div class="d-flex justify-content-between align-items-end">
+                                <div>
+                                    <small class="text-muted d-block">Net Earnings</small>
+                                    <h3 class="text-dark fw-bold mb-0">$@summary.TotalAmount.ToString("N2")</h3>
+                                </div>
+                                <button type="button"
+                                        class="btn btn-primary btn-sm px-3"
+                                        @onclick="() => ShowTransactions(summary.DriverId, summary.DriverName)">
+                                    View Details
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+
+        @* --- TRANSACTION DETAILS SECTION (Table) --- *@
+        @* Only visible when a driver is selected *@
+        @if (!string.IsNullOrEmpty(selectedDriverId))
+        {
+            <div id="details-section" class="card shadow-sm border-0 mt-4 mb-5 animate__animated animate__fadeInUp">
+                @* Table Header with Close Button *@
+                <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center border-bottom">
+                    <div>
+                        <h5 class="fw-bold mb-0">Earnings Detail: @selectedDriverName</h5>
+                        <small class="text-muted">Showing @filteredTransactions.Count transactions</small>
+                    </div>
+                    <button class="btn btn-light btn-sm" @onclick="CloseDetails">
+                        <i class="bi bi-x-lg"></i> Close
+                    </button>
+                </div>
+                @* Transactions Table *@
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th class="ps-3">Date & Time</th>
+                                <th>Customer</th>
+                                <th>Transaction Ref</th>
+                                <th>Method</th>
+                                <th>Promo/Discount</th>
+                                <th class="text-end pe-3">Net Earnings</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @if (!filteredTransactions.Any())
+                            {
+                                <tr>
+                                    <td colspan="6" class="text-center py-4 text-muted">No completed transactions found for this driver.</td>
+                                </tr>
+                            }
+                            else
+                            {
+                                @foreach (var trans in filteredTransactions)
+                                {
+                                    <tr>
+                                        <td class="ps-3">
+                                            <strong>@trans.PaymentTime.ToString("dd MMM yyyy")</strong><br />
+                                            <small class="text-muted">@trans.PaymentTime.ToString("HH:mm")</small>
+                                        </td>
+                                        <td>@trans.CustomerEmail</td>
+                                        <td>
+                                            @* Transaction Reference & Group Badge *@
+                                            <div class="d-flex align-items-center">
+                                                <code class="fw-bold text-primary me-2">#@trans.TransactionReference</code>
+                                                @* Shows a badge if this transaction represents a group bundle *@
+                                                @if (trans.RideCount > 1)
+                                                {
+                                                    <span class="badge bg-secondary text-white" style="font-size: 0.7em;">
+                                                        @trans.RideCount items
+                                                    </span>
+                                                }
+                                            </div>
+                                        </td>
+                                        <td><span class="badge bg-light text-dark border">@trans.PaymentMethod</span></td>
+                                        <td>
+                                            @if (trans.Discount > 0)
+                                            {
+                                                <span class="text-danger small">-$@trans.Discount.ToString("N2")</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="text-muted small">None</span>
+                                            }
+                                        </td>
+                                        <td class="text-end pe-3 fw-bold text-success">$@trans.Amount.ToString("N2")</td>
+                                    </tr>
+                                }
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        }
+    }
+</div>
+
+<style>
+    /* Styling for the circular icon background */
+    .bg-soft-primary {
+        background-color: rgba(13, 110, 253, 0.1);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 50px;
+        height: 50px;
+    }
+
+    /* Active state for selected driver card */
+    .ring-active {
+        border: 2px solid #0d6efd !important;
+        background-color: #f8f9ff;
+    }
+
+    /* Hover effect for cards */
+    .card {
+        transition: transform 0.2s ease;
+    }
+
+        .card:hover {
+            transform: translateY(-2px);
+        }
+
+    .btn {
+        z-index: 5;
+    }
+</style>
+
+@code {
+    private bool isLoading = true;
+    // Holds the summary data for the top cards
+    private List<DriverEarningSummary> driverSummaries = new();
+    // Holds all raw transaction data from DB
+    private List<PaymentDetail> allTransactions = new();
+    // Holds transactions filtered for the selected driver
+    private List<PaymentDetail> filteredTransactions = new();
+    private string? selectedDriverId;
+    private string? selectedDriverName;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    // Fetches and processes data from the database
+    private async Task LoadData()
+    {
+        isLoading = true;
+        try
+        {
+            using var context = DbFactory.CreateDbContext();
+
+            // 1. Fetch RAW data first
+            // Joins Payments, RideRequests, and Users tables to get complete transaction info
+            allTransactions = await (from p in context.Payments
+                                     join r in context.RideRequests on p.BookingId equals r.Id
+                                     join d in context.Users on r.DriverId equals d.Id into driverGroup
+                                     from d in driverGroup.DefaultIfEmpty()
+                                     join c in context.Users on r.CustomerId equals c.Id into custGroup
+                                     from c in custGroup.DefaultIfEmpty()
+                                     where r.DriverId != null &&
+                                           (p.PaymentStatus == "Completed" || p.PaymentStatus == "Refunded")
+                                     select new PaymentDetail
+                                     {
+                                         TransactionReference = p.TransactionReference ?? "N/A",
+                                         DriverId = r.DriverId,
+                                         DriverName = d != null ? (d.UserName ?? "Unknown Driver") : "Deleted Driver",
+                                         CustomerEmail = c != null ? (c.Email ?? "Unknown Customer") : "Unknown",
+                                         Amount = p.Amount,
+                                         Discount = p.Discount,
+                                         PaymentTime = p.PaymentTime,
+                                         PaymentMethod = p.PaymentMethod ?? "Card"
+                                         // RideCount is 1 by default for raw rows
+                                     })
+                                     .AsNoTracking()
+                                     .OrderByDescending(p => p.PaymentTime)
+                                     .ToListAsync();
+
+            // 2. Summary Cards (Group by Driver)
+            // Calculates total earnings per driver for the summary cards
+            driverSummaries = allTransactions
+                .GroupBy(t => t.DriverId)
+                .Select(g => new DriverEarningSummary
+                {
+                    DriverId = g.Key,
+                    DriverName = g.FirstOrDefault()?.DriverName ?? "Unknown",
+                    TotalAmount = g.Sum(x => x.Amount),
+                    RideCount = g.Count()
+                })
+                .OrderByDescending(s => s.TotalAmount)
+                .ToList();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading earnings: {ex.Message}");
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    // Displays the details table for a specific driver
+    private void ShowTransactions(string? id, string name)
+    {
+        selectedDriverId = id;
+        selectedDriverName = name;
+
+        // 🟢 FIX: Group by TransactionReference to merge subscription/fleet items
+        // This combines multiple individual ride payments that share a single transaction ref (like bundles)
+        filteredTransactions = allTransactions
+            .Where(t => t.DriverId == id)
+            .GroupBy(t => t.TransactionReference) // Merge duplicate transaction refs
+            .Select(g => new PaymentDetail
+            {
+                // Take shared info from first record
+                TransactionReference = g.Key,
+                DriverId = g.First().DriverId,
+                DriverName = g.First().DriverName,
+                CustomerEmail = g.First().CustomerEmail,
+                PaymentTime = g.First().PaymentTime,
+                PaymentMethod = g.First().PaymentMethod,
+
+                // Sum money fields
+                Amount = g.Sum(x => x.Amount),
+                Discount = g.Sum(x => x.Discount),
+
+                // Count items in bundle
+                RideCount = g.Count()
+            })
+            .OrderByDescending(t => t.PaymentTime)
+            .ToList();
+
+        StateHasChanged();
+    }
+
+    // Clears the selected driver and hides the details table
+    private void CloseDetails()
+    {
+        selectedDriverId = null;
+        selectedDriverName = null;
+        filteredTransactions.Clear();
+    }
+
+    // Data Models
+    public class DriverEarningSummary
+    {
+        public string? DriverId { get; set; }
+        public string DriverName { get; set; } = "Unknown";
+        public decimal TotalAmount { get; set; }
+        public int RideCount { get; set; }
+    }
+
+    public class PaymentDetail
+    {
+        public string TransactionReference { get; set; } = "";
+        public string? DriverId { get; set; }
+        public string DriverName { get; set; } = "";
+        public string CustomerEmail { get; set; } = "";
+        public decimal Amount { get; set; }
+        public decimal Discount { get; set; }
+        public DateTime PaymentTime { get; set; }
+        public string PaymentMethod { get; set; } = "";
+
+        // 🟢 Added property to track bundled items count
+        public int RideCount { get; set; } = 1;
+    }
+}

@@ -1,0 +1,155 @@
+﻿/* GENERAL */
+.login-container {
+    font-family: 'Arial', Helvetica, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 40px 20px;
+    background: #f9f9f9;
+    min-height: 100vh;
+}
+
+/* NAVBAR */
+.login-navbar {
+    width: 100%;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: #e5e7eb;
+    padding: 15px 30px;
+    border-radius: 8px;
+    margin-bottom: 40px;
+    position: relative;
+}
+
+    .login-navbar .logo {
+        font-size: 24px;
+        font-weight: 900;
+        font-style: italic;
+        color: #3b82f6;
+    }
+
+    .login-navbar nav a {
+        margin-left: 20px;
+        text-decoration: none;
+        color: #555;
+        font-size: 16px;
+    }
+
+    .login-navbar h2 {
+        position: absolute;
+        left: 50%;
+        transform: translateX(-50%);
+        font-size: 20px;
+        font-weight: bold;
+        color: #111;
+    }
+
+/* FORM */
+.login-form {
+    background: white;
+    padding: 40px 30px;
+    border-radius: 12px;
+    box-shadow: 0 6px 15px rgba(0,0,0,0.05);
+    width: 100%;
+    max-width: 400px;
+    display: flex;
+    flex-direction: column;
+    gap: 15px;
+
+}
+
+    .login-form input {
+        padding: 12px 15px;
+        border-radius: 8px;
+        border: 1px solid #cbd5e1;
+        font-size: 16px;
+        width: 100%;
+    }
+
+    .login-form label {
+        display: flex;
+        align-items: center;
+        font-size: 14px;
+        color: #555;
+        white-space: nowrap;
+    }
+
+        .login-form label input[type="checkbox"] {
+            margin-right: 8px;
+        }
+
+    .login-form button {
+        padding: 12px;
+        border: none;
+        border-radius: 8px;
+        font-size: 16px;
+        cursor: pointer;
+        transition: all 0.3s;
+    }
+
+.primary-btn {
+    background-color: #3b82f6;
+    color: white;
+}
+
+    .primary-btn:hover {
+        background-color: #2563eb;
+    }
+
+.google-btn, .facebook-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    background: #e5e7eb;
+    #background-color: transparent;
+}
+
+    .google-btn:hover {
+        background: #d1d5db;
+    }
+
+    .facebook-btn:hover {
+        background: #3b5998;
+        color: white;
+    }
+
+.divider {
+    text-align: center;
+    margin: 10px 0;
+    color: #555;
+}
+
+.register-link, .terms {
+    font-size: 14px;
+    text-align: center;
+    color: #555;
+}
+
+    .register-link a, .terms a {
+        color: #3b82f6;
+        text-decoration: none;
+    }
+
+        .register-link a:hover, .terms a:hover {
+            text-decoration: underline;
+        }
+
+.login-options {
+    display: flex;
+    justify-content: space-between; /* Pushes items to opposite sides */
+    align-items: center; /* Vertically centers text and checkbox */
+    margin-top: -5px; /* Adjust spacing to align nicely with inputs above */
+    margin-bottom: 10px; /* Space above the Log In button */
+}
+/* Style the Forgot Password link to match the original inline style, but cleaner */
+.forgot-password {
+    font-size: 14px;
+    color: #3b82f6;
+    text-decoration: none; /* remove the default underline */
+}
+
+    .forgot-password:hover {
+        text-decoration: underline; /* add underline on hover */
+    }

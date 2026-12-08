@@ -1,0 +1,559 @@
+﻿@page "/group-booking"
+@rendermode InteractiveServer
+@using Microsoft.AspNetCore.Authorization
+@using RideNow.Domain
+@using RideNow.Data
+@using RideNow.Services
+@using Microsoft.EntityFrameworkCore
+@using System.Security.Claims
+@using Microsoft.AspNetCore.WebUtilities
+
+@attribute [Authorize(Roles = "Customer")]
+@inject IDbContextFactory<RideNowContext> DbFactory
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager NavigationManager
+@inject LocationService LocationService
+@inject IJSRuntime JSRuntime
+
+<link href="css/booking.css" rel="stylesheet" />
+
+<div class="vehicle-selection-page">
+    @* --- HEADER SECTION --- *@
+    @* Contains the back button and page title *@
+    <div class="booking-header">
+        <div class="container">
+            <div class="row align-items-center">
+                <div class="col-6"><a href="/book-ride" class="back-button">← Back</a></div>
+                <div class="col-6 text-end"><h1 class="brand-name">Group Fleet</h1></div>
+            </div>
+        </div>
+    </div>
+
+    <div class="booking-content">
+        <div class="container">
+            <div class="row g-4">
+                @* === LEFT COLUMN: TRIP CONFIGURATION === *@
+                <div class="col-lg-5">
+                    <div class="destination-card shadow-sm border-0 rounded-4 sticky-top mt-lg-5"
+                         style="top: 20px; background: white; padding: 1.5rem; margin-top: 2rem;">
+
+                        <h4 class="mb-4 fw-bold section-title text-dark">Trip Details</h4>
+
+                        <div class="location-container mb-4">
+                            @* --- PICKUP INPUT --- *@
+                            <div class="location-input-group mb-3">
+                                <span class="location-icon text-success fs-5">📍</span>
+                                @* Binds to 'pickupLocation' and triggers OnPickupInput on typing *@
+                                <input type="text" class="location-input" placeholder="Common Pickup Location"
+                                       value="@pickupLocation" @oninput="OnPickupInput" autocomplete="off" />
+
+                                @* Autocomplete Suggestions for Pickup *@
+                                @if (pickupSuggestions.Any())
+                                {
+                                    <div class="autocomplete-dropdown">
+                                        @foreach (var suggestion in pickupSuggestions)
+                                        {
+                                            <div class="autocomplete-item" @onclick="() => SelectPickup(suggestion)">
+                                                <span class="autocomplete-item-icon">📍</span>@suggestion.Label
+                                            </div>
+                                        }
+                                    </div>
+                                }
+                            </div>
+
+                            @* --- DROPOFF INPUT --- *@
+                            <div class="location-input-group">
+                                <span class="location-icon text-danger fs-5">🎯</span>
+                                @* Binds to 'dropoffLocation' and triggers OnDropoffInput on typing *@
+                                <input type="text" class="location-input" placeholder="Primary Dropoff Location"
+                                       value="@dropoffLocation" @oninput="OnDropoffInput" autocomplete="off" />
+
+                                @* Autocomplete Suggestions for Dropoff *@
+                                @if (dropoffSuggestions.Any())
+                                {
+                                    <div class="autocomplete-dropdown">
+                                        @foreach (var suggestion in dropoffSuggestions)
+                                        {
+                                            <div class="autocomplete-item" @onclick="() => SelectDropoff(suggestion)">
+                                                <span class="autocomplete-item-icon">🎯</span>@suggestion.Label
+                                            </div>
+                                        }
+                                    </div>
+                                }
+                            </div>
+                        </div>
+
+                        <hr class="my-4 text-muted opacity-25" />
+
+                        @* --- PASSENGER COUNT CONTROLS --- *@
+                        <div class="d-flex align-items-center justify-content-between">
+                            <div>
+                                <label class="fw-bold text-dark d-block mb-0">Passengers</label>
+                                <small class="text-muted">Group size</small>
+                            </div>
+                            <div class="d-flex align-items-center bg-light rounded-pill p-1 border">
+                                @* Decrement Button *@
+                                <button class="btn btn-white rounded-circle shadow-sm" style="width: 40px; height: 40px;" @onclick="() => UpdatePax(-1)">
+                                    <i class="bi bi-dash"></i>
+                                </button>
+                                @* Number Input *@
+                                <input type="number" class="form-control fw-bold text-center border-0 bg-transparent p-0 mx-2 fs-5"
+                                       style="width: 50px;"
+                                       value="@passengerCount"
+                                       @onchange="HandlePaxChange"
+                                       min="1" max="100" />
+                                @* Increment Button *@
+                                <button class="btn btn-white rounded-circle shadow-sm" style="width: 40px; height: 40px;" @onclick="() => UpdatePax(1)">
+                                    <i class="bi bi-plus"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+
+                @* === RIGHT COLUMN: FLEET RESULTS & PRICE === *@
+                <div class="col-lg-7">
+                    @* Loading State during route calculation *@
+                    @if (isCalculating)
+                    {
+                        <div class="calculating-state text-center py-5">
+                            <div class="spinner-border text-light mb-3" style="width: 3rem; height: 3rem;"></div>
+                            <h5 class="fw-bold text-white">Optimizing fleet logistics...</h5>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="vehicles-section">
+                            @* Fleet Header & Add Vehicle Button *@
+                            <div class="d-flex justify-content-between align-items-end mb-3">
+                                <div>
+                                    <h2 class="vehicles-title mb-0 text-white">Suggested Convoy</h2>
+                                </div>
+                                <button class="btn btn-sm btn-outline-light fw-bold rounded-pill px-3" @onclick="AddManualVehicle">
+                                    <i class="bi bi-plus-lg"></i> Add Vehicle
+                                </button>
+                            </div>
+
+                            @* --- VEHICLE LIST --- *@
+                            <div class="fleet-list mb-4">
+                                @for (int i = 0; i < groupVehicles.Count; i++)
+                                {
+                                    var index = i;
+                                    var car = groupVehicles[i];
+
+                                    <div class="vehicle-card d-flex flex-row align-items-center p-3 mb-3 position-relative shadow-sm border-0 bg-white"
+                                         style="border-radius: 16px;">
+
+                                        @* Vehicle Icon *@
+                                        <div class="vehicle-icon fs-1 me-3 p-3 bg-light rounded-circle text-center" style="width: 70px; height: 70px; display: flex; align-items: center; justify-content: center;">
+                                            @car.Icon
+                                        </div>
+
+                                        @* Vehicle Details *@
+                                        <div class="flex-grow-1">
+                                            <div class="d-flex align-items-center gap-2">
+                                                <h4 class="vehicle-name mb-0 fw-bold text-dark">@car.Name</h4>
+                                                <span class="badge bg-dark text-white rounded-pill px-2" style="font-size: 0.7rem;">Vehicle @(i + 1)</span>
+                                            </div>
+                                            <p class="vehicle-description mb-1 text-muted small">@car.Description</p>
+
+                                            <div class="small text-muted text-truncate" style="max-width: 280px; opacity: 0.8;">
+                                                <i class="bi bi-arrow-return-right"></i>
+                                                @(string.IsNullOrEmpty(car.Pickup) ? "Wait for pickup..." : car.Pickup)
+                                            </div>
+                                        </div>
+
+                                        @* Price & Actions *@
+                                        <div class="text-end ps-3">
+                                            @if (distance > 0)
+                                            {
+                                                <div class="vehicle-price text-primary fw-bold fs-4">$@car.Price.ToString("0.00")</div>
+                                            }
+                                            else
+                                            {
+                                                <div class="text-muted fw-bold">---</div>
+                                            }
+
+                                            <div class="mt-2 btn-group btn-group-sm">
+                                                @* Toggle Type: Standard -> Premium -> Van *@
+                                                <button class="btn btn-outline-secondary rounded-start-pill" title="Switch Car Type" @onclick="() => ToggleType(index)">
+                                                    <i class="bi bi-arrow-repeat"></i> Swap
+                                                </button>
+                                                @* Remove Vehicle *@
+                                                <button class="btn btn-outline-danger rounded-end-pill" title="Remove Vehicle" @onclick="() => RemoveVehicle(index)">
+                                                    <i class="bi bi-x-lg"></i>
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+
+                            @* --- CONFIRMATION SUMMARY CARD --- *@
+                            <div class="confirm-booking-section bg-white p-4 rounded-4 shadow-sm border-0">
+                                <div class="d-flex justify-content-between align-items-center mb-3">
+                                    <span class="text-muted fw-bold text-uppercase small">Total Estimate</span>
+                                    @if (distance > 0)
+                                    {
+                                        <span class="fs-2 fw-bold text-success">$@groupVehicles.Sum(v => v.Price).ToString("0.00")</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="fs-3 fw-bold text-muted">---</span>
+                                    }
+                                </div>
+                                <button class="btn btn-primary w-100 py-3 fs-5 fw-bold shadow"
+                                        @onclick="ConfirmGroupBooking"
+                                        disabled="@isConfirming">
+                                    @if (isConfirming)
+                                    {
+                                        <span><span class="spinner-border spinner-border-sm me-2"></span>Creating Booking...</span>
+                                    }
+                                    else
+                                    {
+                                        <span>Confirm Fleet & Pay <i class="bi bi-arrow-right ms-2"></i></span>
+                                    }
+                                </button>
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    // --- STATE VARIABLES ---
+    private string pickupLocation = "";
+    private string dropoffLocation = "";
+    private int passengerCount = 10;
+    private bool isCalculating = false;
+    private bool isConfirming = false;
+    private string? userId;
+    private double distance = 0;
+    private double duration = 0;
+
+    // --- AUTOCOMPLETE VARIABLES ---
+    private List<AddressSuggestion> pickupSuggestions = new();
+    private List<AddressSuggestion> dropoffSuggestions = new();
+    private System.Threading.Timer? pickupDebounceTimer;
+    private System.Threading.Timer? dropoffDebounceTimer;
+
+    // --- FLEET DATA ---
+    private List<VehicleOption> groupVehicles = new();
+    private decimal stdPrice;
+    private decimal premiumPrice; // 🟢 Premium Price Variable
+    private decimal vanPrice;
+
+    // Helper class for individual vehicle display
+    public class VehicleOption
+    {
+        public string Type { get; set; } = "";
+        public string Name { get; set; } = "";
+        public string Icon { get; set; } = "";
+        public string Description { get; set; } = "";
+        public decimal Price { get; set; }
+        public string Pickup { get; set; } = "";
+        public string Dropoff { get; set; } = "";
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Get current user ID
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        userId = authState.User.FindFirst(c => c.Type == ClaimTypes.NameIdentifier)?.Value;
+
+        // Populate location fields if coming from search page (via URL params)
+        var uri = NavigationManager.ToAbsoluteUri(NavigationManager.Uri);
+        var query = QueryHelpers.ParseQuery(uri.Query);
+        if (query.TryGetValue("pickup", out var p)) pickupLocation = p.ToString();
+        if (query.TryGetValue("dropoff", out var d)) dropoffLocation = d.ToString();
+
+        // Initial Calculation
+        await CalculateRouteAndPrices();
+    }
+
+    // --- PRICING & ROUTE LOGIC ---
+    private async Task CalculateRouteAndPrices()
+    {
+        isCalculating = true;
+        StateHasChanged();
+
+        try
+        {
+            // Only calculate if both locations are present
+            if (!string.IsNullOrWhiteSpace(pickupLocation) && !string.IsNullOrWhiteSpace(dropoffLocation))
+            {
+                var pickupCoords = await LocationService.GeocodeAddressAsync(pickupLocation);
+                var dropoffCoords = await LocationService.GeocodeAddressAsync(dropoffLocation);
+
+                if (pickupCoords != null && dropoffCoords != null)
+                {
+                    var route = await LocationService.CalculateRouteAsync(pickupCoords, dropoffCoords);
+                    distance = (route != null && route.DistanceKm > 0) ? route.DistanceKm : 0;
+                    duration = (route != null && route.DurationMinutes > 0) ? route.DurationMinutes : 0;
+                }
+            }
+
+            // Fallback for manual testing (if API fails or inputs are manual)
+            if (distance == 0 && !string.IsNullOrWhiteSpace(pickupLocation) && !string.IsNullOrWhiteSpace(dropoffLocation))
+            {
+                distance = 10.0; duration = 25.0;
+            }
+
+            // Calculate Base Prices
+            if (distance > 0)
+            {
+                decimal baseRate = 5.00m;
+                decimal perKm = 1.20m;
+                stdPrice = Math.Round(baseRate + (decimal)distance * perKm, 2);
+
+                // 🟢 Premium Calculation: ~1.5x Standard
+                premiumPrice = Math.Round(baseRate * 1.5m + (decimal)distance * (perKm * 1.5m), 2);
+
+                // Van Calculation: ~1.8x Standard (Base is doubled)
+                vanPrice = Math.Round((baseRate * 2m) + (decimal)distance * (perKm * 1.8m), 2);
+            }
+            else
+            {
+                stdPrice = 0; premiumPrice = 0; vanPrice = 0;
+            }
+
+            RecalculateFleet();
+        }
+        catch
+        {
+            distance = 0;
+            RecalculateFleet();
+        }
+        finally
+        {
+            isCalculating = false;
+            StateHasChanged();
+        }
+    }
+
+    // --- INPUT HANDLERS (Debounced) ---
+    private void OnPickupInput(ChangeEventArgs e)
+    {
+        var q = e.Value?.ToString() ?? "";
+        pickupLocation = q;
+        pickupDebounceTimer?.Dispose();
+        pickupDebounceTimer = new System.Threading.Timer(async _ =>
+        {
+            await InvokeAsync(async () =>
+            {
+                if (q.Length >= 3)
+                {
+                    try { pickupSuggestions = await LocationService.SearchAddressesAsync(q); }
+                    catch { pickupSuggestions.Clear(); }
+                }
+                else { pickupSuggestions.Clear(); }
+                StateHasChanged();
+            });
+        }, null, 500, Timeout.Infinite);
+    }
+
+    private void OnDropoffInput(ChangeEventArgs e)
+    {
+        var q = e.Value?.ToString() ?? "";
+        dropoffLocation = q;
+        dropoffDebounceTimer?.Dispose();
+        dropoffDebounceTimer = new System.Threading.Timer(async _ =>
+        {
+            await InvokeAsync(async () =>
+            {
+                if (q.Length >= 3)
+                {
+                    try { dropoffSuggestions = await LocationService.SearchAddressesAsync(q); }
+                    catch { dropoffSuggestions.Clear(); }
+                }
+                else { dropoffSuggestions.Clear(); }
+                StateHasChanged();
+            });
+        }, null, 500, Timeout.Infinite);
+    }
+
+    // Handlers for selecting address suggestions
+    private async Task SelectPickup(AddressSuggestion s)
+    {
+        pickupLocation = s.Label;
+        pickupSuggestions.Clear();
+        UpdateAllVehicleLocations();
+        await CalculateRouteAndPrices();
+    }
+
+    private async Task SelectDropoff(AddressSuggestion s)
+    {
+        dropoffLocation = s.Label;
+        dropoffSuggestions.Clear();
+        UpdateAllVehicleLocations();
+        await CalculateRouteAndPrices();
+    }
+
+    // Keeps vehicle objects in sync with input fields
+    private void UpdateAllVehicleLocations()
+    {
+        foreach (var v in groupVehicles)
+        {
+            v.Pickup = pickupLocation;
+            v.Dropoff = dropoffLocation;
+        }
+    }
+
+    // --- FLEET MANAGEMENT LOGIC ---
+
+    // Updates fleet when input number changes
+    private void HandlePaxChange(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out int result))
+        {
+            passengerCount = result;
+            RecalculateFleet();
+        }
+    }
+
+    // Increment/Decrement handler
+    private void UpdatePax(int change)
+    {
+        passengerCount += change;
+        if (passengerCount < 1) passengerCount = 1;
+        RecalculateFleet();
+    }
+
+    // Smart logic to suggest best fleet mix based on passenger count
+    private void RecalculateFleet()
+    {
+        groupVehicles.Clear();
+        int remainingPax = passengerCount;
+
+        // Fill with Vans first (most efficient for large groups)
+        int vans = remainingPax / 6;
+        remainingPax = remainingPax % 6;
+
+        for (int i = 0; i < vans; i++) AddVehicleToFleet("Van");
+
+        // Handle remainder
+        if (remainingPax > 0)
+        {
+            if (remainingPax <= 4) AddVehicleToFleet("Standard");
+            else AddVehicleToFleet("Van");
+        }
+    }
+
+    // Adds a vehicle object to the list with correct pricing/icon
+    private void AddVehicleToFleet(string type)
+    {
+        decimal priceToUse = stdPrice;
+        string icon = "🚗";
+        string desc = "4 Seats";
+
+        if (type == "Van")
+        {
+            priceToUse = vanPrice;
+            icon = "🚐";
+            desc = "6 Seats";
+        }
+        else if (type == "Premium") // 🟢 Premium Logic
+        {
+            priceToUse = premiumPrice;
+            icon = "💎";
+            desc = "Luxury 4 Seats";
+        }
+
+        groupVehicles.Add(new VehicleOption
+        {
+            Type = type,
+            Name = type,
+            Icon = icon,
+            Description = desc,
+            Price = priceToUse,
+            Pickup = pickupLocation,
+            Dropoff = dropoffLocation
+        });
+    }
+
+    private void AddManualVehicle() => AddVehicleToFleet("Standard");
+
+    private void RemoveVehicle(int index)
+    {
+        if (groupVehicles.Count > 1) groupVehicles.RemoveAt(index);
+    }
+
+    // Cycle through vehicle types when 'Swap' is clicked
+    private void ToggleType(int index)
+    {
+        var car = groupVehicles[index];
+        // 🟢 Cycle: Standard -> Premium -> Van -> Standard
+        if (car.Type == "Standard")
+        {
+            car.Type = "Premium";
+            car.Name = "Premium";
+            car.Icon = "💎";
+            car.Description = "Luxury 4 Seats";
+            car.Price = premiumPrice;
+        }
+        else if (car.Type == "Premium")
+        {
+            car.Type = "Van";
+            car.Name = "Van";
+            car.Icon = "🚐";
+            car.Description = "6 Seats";
+            car.Price = vanPrice;
+        }
+        else
+        {
+            car.Type = "Standard";
+            car.Name = "Standard";
+            car.Icon = "🚗";
+            car.Description = "4 Seats";
+            car.Price = stdPrice;
+        }
+    }
+
+    // --- BOOKING SUBMISSION ---
+    private async Task ConfirmGroupBooking()
+    {
+        if (userId == null) return;
+
+        if (string.IsNullOrWhiteSpace(pickupLocation) || string.IsNullOrWhiteSpace(dropoffLocation) || distance <= 0)
+        {
+            await JSRuntime.InvokeVoidAsync("alert", "Please enter valid locations.");
+            return;
+        }
+
+        isConfirming = true;
+        // Generate a Group ID to link all these rides together
+        string groupId = Guid.NewGuid().ToString().Substring(0, 8).ToUpper();
+        var rides = new List<RideRequest>();
+
+        foreach (var v in groupVehicles)
+        {
+            rides.Add(new RideRequest
+            {
+                CustomerId = userId,
+                PickupLocation = v.Pickup,
+                DropoffLocation = v.Dropoff,
+                RequestedCarType = v.Type,
+                Price = v.Price,
+                Status = "PendingDispatch", // Requires admin/system dispatch
+                RequestTime = DateTime.UtcNow,
+                GroupBookingId = groupId
+            });
+        }
+
+        using var context = DbFactory.CreateDbContext();
+        context.RideRequests.AddRange(rides);
+        await context.SaveChangesAsync();
+
+        NavigationManager.NavigateTo("/trackingpage");
+    }
+
+    public void Dispose()
+    {
+        pickupDebounceTimer?.Dispose();
+        dropoffDebounceTimer?.Dispose();
+    }
+}

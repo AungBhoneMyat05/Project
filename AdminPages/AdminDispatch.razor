@@ -1,0 +1,260 @@
+﻿@page "/admin/dispatch"
+@rendermode InteractiveServer
+@using RideNow.Domain
+@using RideNow.Data
+@using Microsoft.EntityFrameworkCore
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize(Roles = "Admin")]
+@inject IDbContextFactory<RideNowContext> DbFactory
+
+<div class="container mt-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h2>📡 Fleet Dispatch Console</h2>
+        <button class="btn btn-outline-primary btn-sm" @onclick="LoadData">🔄 Refresh Queue</button>
+    </div>
+
+    @if (pendingGroups.Count == 0)
+    {
+        <div class="alert alert-success text-center py-5">
+            <h4>✅ All Clear</h4>
+            <p>No pending fleet requests. Good job!</p>
+        </div>
+    }
+    else
+    {
+        <div class="row">
+            @foreach (var group in pendingGroups)
+            {
+                <div class="col-12 mb-4">
+                    <div class="card border-primary shadow-sm">
+                        <div class="card-header bg-light d-flex justify-content-between align-items-center">
+                            <div>
+                                <strong>Group #@group.Key</strong>
+                                <span class="badge bg-primary ms-2">@group.Count() Vehicles Required</span>
+                            </div>
+                            <small class="text-muted">@group.First().RequestTime.ToString("t")</small>
+                        </div>
+                        <div class="card-body">
+                            @* --- ROUTE INFO --- *@
+                            <div class="row mb-3">
+                                <div class="col-md-6">
+                                    <small class="text-muted">PICKUP</small>
+                                    <div><strong>@group.First().PickupLocation</strong></div>
+                                </div>
+                                <div class="col-md-6">
+                                    <small class="text-muted">DROPOFF</small>
+                                    <div><strong>@group.First().DropoffLocation</strong></div>
+                                </div>
+                            </div>
+
+                            <hr />
+
+                            @* --- ACTION HEADER --- *@
+                            <div class="d-flex justify-content-between align-items-center mb-3">
+                                <h5 class="text-secondary mb-0">Assign Drivers</h5>
+                                @* 🪄 AUTO ASSIGN BUTTON *@
+                                <button class="btn btn-sm btn-outline-success fw-bold" @onclick="() => AutoAssignGroup(group.Key, group)">
+                                    <i class="bi bi-magic me-1"></i> Auto-Assign Group
+                                </button>
+                            </div>
+
+                            @* --- ASSIGNMENT TABLE --- *@
+                            <div class="table-responsive">
+                                <table class="table table-bordered align-middle">
+                                    <thead class="table-light">
+                                        <tr>
+                                            <th style="width: 150px;">Vehicle Needed</th>
+                                            <th>Assign Driver</th>
+                                            <th style="width: 50px;">Status</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var ride in group)
+                                        {
+                                            <tr>
+                                                <td>
+                                                    <span class="badge @(ride.RequestedCarType == "Van" ? "bg-warning text-dark" : "bg-info")">
+                                                        @ride.RequestedCarType
+                                                    </span>
+                                                </td>
+                                                <td>
+                                                    <select class="form-select"
+                                                            value="@(assignedDrivers.ContainsKey(ride.Id) ? assignedDrivers[ride.Id] : "")"
+                                                            @onchange="(e) => AssignDriver(ride.Id, e.Value?.ToString())">
+
+                                                        <option value="">-- Select Driver --</option>
+
+                                                        @foreach (var driver in GetAvailableDrivers(ride.RequestedCarType))
+                                                        {
+                                                            // Disable if selected elsewhere in this group
+                                                            bool isTakenHere = assignedDrivers.Any(x => x.Value == driver.Id && x.Key != ride.Id);
+
+                                                            <option value="@driver.Id" disabled="@isTakenHere">
+                                                                @driver.DisplayText @(isTakenHere ? "(Selected below)" : "")
+                                                            </option>
+                                                        }
+                                                    </select>
+                                                </td>
+                                                <td class="text-center">
+                                                    @if (assignedDrivers.ContainsKey(ride.Id))
+                                                    {
+                                                        <i class="bi bi-check-circle-fill text-success fs-5"></i>
+                                                    }
+                                                    else
+                                                    {
+                                                        <i class="bi bi-circle text-muted opacity-25"></i>
+                                                    }
+                                                </td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            @* --- DISPATCH BUTTON --- *@
+                            <div class="d-flex justify-content-end mt-3">
+                                <button class="btn btn-primary fw-bold px-4"
+                                        disabled="@(!IsGroupReady(group.Key, group.Count()))"
+                                        @onclick="() => DispatchGroup(group.Key)">
+                                    🚀 Dispatch Fleet
+                                </button>
+                            </div>
+
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+</div>
+@code {
+    private List<IGrouping<string?, RideRequest>> pendingGroups = new();
+    private List<DriverViewModel> allDrivers = new();
+    private Dictionary<int, string> assignedDrivers = new();
+
+    public class DriverViewModel
+    {
+        public string Id { get; set; } = "";
+        public string Name { get; set; } = "";
+        public string VehicleType { get; set; } = "";
+        public string VehicleModel { get; set; } = "";
+        public int SeatCapacity { get; set; }
+        public string DisplayText => $"{Name} - {VehicleModel} ({SeatCapacity} Seats)";
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        using var context = DbFactory.CreateDbContext();
+
+        // 1. Load Pending Groups
+        var requests = await context.RideRequests
+            .Where(r => r.Status == "PendingDispatch" && r.GroupBookingId != null)
+            .ToListAsync();
+        pendingGroups = requests.GroupBy(r => r.GroupBookingId).ToList();
+
+        // 2. Find "Busy" Drivers
+        var busyDriverIds = await context.RideRequests
+            .Where(r => r.DriverId != null && r.Status != "Completed" && r.Status != "Cancelled")
+            .Select(r => r.DriverId)
+            .Distinct()
+            .ToListAsync();
+
+        // 3. Fetch Available Drivers
+        var dbDrivers = await context.Users
+            .Where(u => u.Role == "Driver")
+            .ToListAsync();
+
+        allDrivers = dbDrivers
+            .Where(u => !busyDriverIds.Contains(u.Id)) // Filter out busy
+            .Select(u => new DriverViewModel
+            {
+                Id = u.Id,
+                Name = $"{u.FirstName} {u.LastName}",
+                VehicleType = u.VehicleType ?? "Standard",
+                VehicleModel = u.VehicleModel ?? "Unknown Model",
+                SeatCapacity = u.SeatCapacity > 0 ? u.SeatCapacity : 4
+            }).ToList();
+    }
+
+    private IEnumerable<DriverViewModel> GetAvailableDrivers(string requestedType)
+    {
+        int requiredSeats = 4;
+        if (requestedType == "Van") requiredSeats = 6;
+        return allDrivers.Where(d => d.SeatCapacity >= requiredSeats);
+    }
+
+    private void AssignDriver(int rideId, string? driverId)
+    {
+        if (string.IsNullOrEmpty(driverId))
+        {
+            assignedDrivers.Remove(rideId);
+            return;
+        }
+
+        // Prevent duplicate assignment in UI
+        if (assignedDrivers.ContainsValue(driverId))
+        {
+            var duplicateKey = assignedDrivers.FirstOrDefault(x => x.Value == driverId).Key;
+            assignedDrivers.Remove(duplicateKey);
+        }
+
+        assignedDrivers[rideId] = driverId;
+    }
+
+    // 🔥 NEW: Auto Assign Logic 🔥
+    private void AutoAssignGroup(string? groupId, IGrouping<string?, RideRequest> group)
+    {
+        // 1. Clear existing selections for this group
+        foreach (var r in group) assignedDrivers.Remove(r.Id);
+
+        // 2. Track who we picked in this loop
+        var pickedDriverIds = new HashSet<string>();
+
+        // 3. Algorithm: Sort Vans first (Harder to fill), then Cars
+        foreach (var ride in group.OrderByDescending(r => r.RequestedCarType))
+        {
+            var candidates = GetAvailableDrivers(ride.RequestedCarType);
+
+            // Find first candidate not already picked in this batch
+            var bestMatch = candidates.FirstOrDefault(d => !pickedDriverIds.Contains(d.Id));
+
+            if (bestMatch != null)
+            {
+                assignedDrivers[ride.Id] = bestMatch.Id;
+                pickedDriverIds.Add(bestMatch.Id);
+            }
+        }
+    }
+
+    private bool IsGroupReady(string? groupId, int count)
+    {
+        if (groupId == null) return false;
+        var group = pendingGroups.FirstOrDefault(g => g.Key == groupId);
+        return group != null && group.Count(r => assignedDrivers.ContainsKey(r.Id)) == count;
+    }
+
+    private async Task DispatchGroup(string? groupId)
+    {
+        if (groupId == null) return;
+        using var context = DbFactory.CreateDbContext();
+        var rides = await context.RideRequests.Where(r => r.GroupBookingId == groupId).ToListAsync();
+
+        foreach (var ride in rides)
+        {
+            if (assignedDrivers.TryGetValue(ride.Id, out string? driverId))
+            {
+                ride.DriverId = driverId;
+                ride.Status = "Accepted"; // 🟢 Updates status to trigger driver view
+            }
+        }
+        await context.SaveChangesAsync();
+        assignedDrivers.Clear();
+        await LoadData();
+    }
+}

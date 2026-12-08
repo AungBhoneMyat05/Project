@@ -1,0 +1,374 @@
+﻿@page "/admin/vouchers"
+@rendermode InteractiveServer
+@using Microsoft.AspNetCore.Authorization
+@using RideNow.Domain
+@using RideNow.Data
+@using Microsoft.EntityFrameworkCore
+@attribute [Authorize(Roles = "Admin")]
+@inject RideNowContext DbContext
+@inject NavigationManager NavigationManager
+
+<div class="container-fluid mt-4">
+    @* --- PAGE HEADER & ACTION BUTTONS --- *@
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h2><span class="bi bi-ticket-perforated-fill me-2"></span>Voucher Management</h2>
+        @* Triggers the form to add a new voucher *@
+        <button class="btn btn-primary shadow-sm" @onclick="ShowCreateForm">
+            <span class="bi bi-plus-circle me-1"></span> Create New Voucher
+        </button>
+    </div>
+
+    @* --- FEEDBACK ALERTS --- *@
+    @* Displays success or error messages based on 'statusMessage' state *@
+    @if (!string.IsNullOrEmpty(statusMessage))
+    {
+        <div class="alert @statusClass alert-dismissible fade show shadow-sm" role="alert">
+            @statusMessage
+            <button type="button" class="btn-close" @onclick="() => statusMessage = string.Empty"></button>
+        </div>
+    }
+
+    @* --- CREATE / EDIT FORM SECTION --- *@
+    @* Conditionally rendered when 'isEditing' is true *@
+    @if (isEditing)
+    {
+        <div class="card shadow mb-4 border-primary">
+            <div class="card-header bg-primary text-white">
+                @* Dynamic header text based on whether we are creating (Id=0) or editing *@
+                <h5 class="mb-0">@(currentVoucher.Id == 0 ? "Create New Voucher" : "Edit Voucher: " + currentVoucher.Code)</h5>
+            </div>
+            <div class="card-body">
+                @* Form handling with validation *@
+                <EditForm Model="currentVoucher" OnValidSubmit="SaveVoucher">
+                    <DataAnnotationsValidator />
+                    <div class="row">
+                        @* Basic Info Inputs *@
+                        <div class="col-md-4 mb-3">
+                            <label class="form-label fw-bold">Voucher Code</label>
+                            <input type="text" class="form-control text-uppercase" @bind="currentVoucher.Code" placeholder="E.g. SAVE50" required />
+                        </div>
+                        <div class="col-md-4 mb-3">
+                            <label class="form-label fw-bold">Voucher Type</label>
+                            <select class="form-select" @bind="currentVoucher.VoucherType">
+                                <option value="FixedAmount">Fixed Amount ($)</option>
+                                <option value="Percentage">Percentage (%)</option>
+                            </select>
+                        </div>
+
+                        @* Conditional Input: Shows % field or $ field based on VoucherType selection *@
+                        <div class="col-md-4 mb-3">
+                            <label class="form-label fw-bold">@(currentVoucher.VoucherType == "Percentage" ? "Discount Percentage" : "Discount Amount")</label>
+                            @if (currentVoucher.VoucherType == "Percentage")
+                            {
+                                <input type="number" class="form-control" @bind="currentVoucher.DiscountPercentage" min="1" max="100" />
+                            }
+                            else
+                            {
+                                <input type="number" step="0.01" class="form-control" @bind="currentVoucher.DiscountAmount" />
+                            }
+                        </div>
+                    </div>
+
+                    @* Usage Limits & Dates Inputs *@
+                    <div class="row">
+                        <div class="col-md-4 mb-3">
+                            <label class="form-label fw-bold">Expiry Date</label>
+                            <input type="date" class="form-control" @bind="currentVoucher.ExpiryDate" @bind:format="yyyy-MM-dd" />
+                        </div>
+                        <div class="col-md-4 mb-3">
+                            <label class="form-label fw-bold">Usage Limit (Max Total)</label>
+                            <input type="number" class="form-control" @bind="currentVoucher.MaxUsageCount" min="1" />
+                        </div>
+
+                        <div class="col-md-4 mb-3">
+                            <label class="form-label fw-bold">Usage Limit (Per User)</label>
+                            <input type="number" class="form-control" @bind="currentVoucher.MaxUsagePerUser" min="1" />
+                            <small class="text-muted">How many times 1 person can use this.</small>
+                        </div>
+
+                        <div class="col-md-4 mb-3">
+                            <label class="form-label fw-bold">Min Purchase Amount</label>
+                            <input type="number" step="0.01" class="form-control" @bind="currentVoucher.MinimumPurchaseAmount" />
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label fw-bold">Description</label>
+                        <textarea class="form-control" @bind="currentVoucher.Description" rows="2"></textarea>
+                    </div>
+
+                    <div class="form-check mb-4">
+                        <input class="form-check-input" type="checkbox" @bind="currentVoucher.IsActive" id="isActiveCheck">
+                        <label class="form-check-label" for="isActiveCheck">Is Voucher Active?</label>
+                    </div>
+
+                    @* Action Buttons: Submit Form or Cancel Editing *@
+                    <div class="d-flex gap-2">
+                        <button type="submit" class="btn btn-success px-4">
+                            <span class="bi bi-check-lg me-1"></span> Save Voucher
+                        </button>
+                        <button type="button" class="btn btn-secondary px-4" @onclick="CancelEdit">Cancel</button>
+                    </div>
+                </EditForm>
+            </div>
+        </div>
+    }
+
+    @* --- DETAILS & HISTORY VIEW --- *@
+    @* Displayed when a specific voucher is clicked from the list *@
+    @if (selectedVoucherForDetails != null)
+    {
+        <div class="card shadow mb-4 border-info">
+            <div class="card-header bg-info text-white d-flex justify-content-between">
+                <h5 class="mb-0">Details for Voucher: @selectedVoucherForDetails.Code</h5>
+                <button class="btn-close btn-close-white" @onclick="() => selectedVoucherForDetails = null"></button>
+            </div>
+            <div class="card-body">
+                <div class="row mb-4">
+                    <div class="col-md-6">
+                        <p><strong>Description:</strong> @selectedVoucherForDetails.Description</p>
+                        <p><strong>Minimum Purchase:</strong> $@(selectedVoucherForDetails.MinimumPurchaseAmount?.ToString("0.00") ?? "0.00")</p>
+                    </div>
+                    <div class="col-md-6">
+                        <p><strong>Current Usage:</strong> @selectedVoucherForDetails.CurrentUsageCount / @selectedVoucherForDetails.MaxUsageCount</p>
+                        <p><strong>Limit Per User:</strong> @selectedVoucherForDetails.MaxUsagePerUser</p>
+                        <p><strong>Expiry:</strong> @selectedVoucherForDetails.ExpiryDate.ToString("f")</p>
+                    </div>
+                </div>
+
+                @* Usage History Table *@
+                <h6 class="border-bottom pb-2 mb-3">Recent Usage History</h6>
+                <div class="table-responsive" style="max-height: 200px; overflow-y: auto;">
+                    <table class="table table-sm table-striped">
+                        <thead>
+                            <tr>
+                                <th>User ID</th>
+                                <th>Ride ID</th>
+                                <th>Used Date</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @if (voucherUsages == null || !voucherUsages.Any())
+                            {
+                                <tr><td colspan="3" class="text-center text-muted">No usage history found.</td></tr>
+                            }
+                            else
+                            {
+                                @foreach (var usage in voucherUsages)
+                                {
+                                    <tr>
+                                        <td>@usage.UserId</td>
+                                        <td>@usage.RideRequestId</td>
+                                        <td>@usage.UsedDate.ToString("g")</td>
+                                    </tr>
+                                }
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <button class="btn btn-sm btn-secondary mt-3" @onclick="() => selectedVoucherForDetails = null">Close Details</button>
+            </div>
+        </div>
+    }
+
+    @* --- MAIN VOUCHER LIST TABLE --- *@
+    <div class="card shadow">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>Code</th>
+                        <th>Type</th>
+                        <th>Value</th>
+                        <th>Usage (Used/Max)</th>
+                        <th>Limit/User</th>
+                        <th>Expiry</th>
+                        <th>Status</th>
+                        <th class="text-end" style="min-width: 180px;">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @* Loading State *@
+                    @if (vouchers == null)
+                    {
+                        <tr><td colspan="8" class="text-center py-5"><div class="spinner-border text-primary" role="status"></div></td></tr>
+                    }
+                    @* Empty State *@
+                    else if (!vouchers.Any())
+                    {
+                        <tr><td colspan="8" class="text-center py-4">No vouchers found.</td></tr>
+                    }
+                    @* Data Rows *@
+                    else
+                    {
+                        @foreach (var v in vouchers)
+                        {
+                            <tr>
+                                <td>
+                                    @* Clickable Code to open Details View *@
+                                    <button class="btn btn-link p-0 fw-bold text-decoration-none" @onclick="() => ShowDetails(v)">
+                                        @v.Code
+                                    </button>
+                                </td>
+                                <td>@v.VoucherType</td>
+                                @* Display % or $ based on type *@
+                                <td>@(v.VoucherType == "Percentage" ? $"{v.DiscountPercentage}%" : $"${v.DiscountAmount:0.00}")</td>
+                                <td>
+                                    <span class="badge rounded-pill bg-light text-dark border">@v.CurrentUsageCount / @v.MaxUsageCount</span>
+                                </td>
+                                <td>
+                                    <span class="badge bg-info text-dark">@v.MaxUsagePerUser</span>
+                                </td>
+                                <td>@v.ExpiryDate.ToShortDateString()</td>
+                                <td>
+                                    @* Status Logic: Inactive vs Expired vs Full vs Active *@
+                                    @if (!v.IsActive)
+                                    {
+                                        <span class="badge bg-secondary">Inactive</span>
+                                    }
+                                    else if (v.ExpiryDate < DateTime.Now)
+                                    {
+                                        <span class="badge bg-danger">Expired</span>
+                                    }
+                                    else if (v.CurrentUsageCount >= v.MaxUsageCount)
+                                    {
+                                        <span class="badge bg-warning text-dark">Full</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge bg-success">Active</span>
+                                    }
+                                </td>
+                                <td class="text-end">
+                                    <button class="btn btn-sm btn-outline-primary me-2" title="Edit" @onclick="() => EditVoucher(v)">
+                                        <span class="bi bi-pencil-square me-1"></span> Edit
+                                    </button>
+                                    <button class="btn btn-sm btn-outline-danger" title="Delete" @onclick="() => DeleteVoucher(v.Id)">
+                                        <span class="bi bi-trash3-fill me-1"></span> Delete
+                                    </button>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+@code {
+    // Data storage for the table and details view
+    private List<Voucher>? vouchers;
+    private List<VoucherUsage>? voucherUsages;
+
+    // State for the Create/Edit form
+    private Voucher currentVoucher = new();
+
+    // State for the Details view
+    private Voucher? selectedVoucherForDetails;
+
+    // UI Flags and Messages
+    private bool isEditing = false;
+    private string statusMessage = "";
+    private string statusClass = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadVouchers();
+    }
+
+    // Fetches all vouchers from DB, ordered by newest first
+    private async Task LoadVouchers()
+    {
+        vouchers = await DbContext.Vouchers.OrderByDescending(v => v.Id).ToListAsync();
+    }
+
+    // Prepares the form for Creating a new voucher
+    private void ShowCreateForm()
+    {
+        selectedVoucherForDetails = null; // Close details if open
+        currentVoucher = new Voucher { ExpiryDate = DateTime.Now.AddMonths(1), VoucherType = "FixedAmount" };
+        isEditing = true;
+    }
+
+    // Fetches usage history and shows the details card
+    private async Task ShowDetails(Voucher v)
+    {
+        isEditing = false; // Close edit form if open
+        selectedVoucherForDetails = v;
+        voucherUsages = await DbContext.VoucherUsage
+            .Where(u => u.VoucherId == v.Id)
+            .OrderByDescending(u => u.UsedDate)
+            .ToListAsync();
+    }
+
+    // Populates the form with existing data for Editing
+    private void EditVoucher(Voucher v)
+    {
+        selectedVoucherForDetails = null;
+        currentVoucher = v;
+        isEditing = true;
+    }
+
+    // Closes the form and resets state
+    private void CancelEdit()
+    {
+        isEditing = false;
+        currentVoucher = new();
+    }
+
+    // Handles logic for both Inserting (New) and Updating (Existing) vouchers
+    private async Task SaveVoucher()
+    {
+        try
+        {
+            // Ensure codes are uppercase for consistency
+            currentVoucher.Code = currentVoucher.Code.ToUpper();
+
+            if (currentVoucher.Id == 0)
+            {
+                // Create Logic
+                DbContext.Vouchers.Add(currentVoucher);
+                statusMessage = $"Voucher {currentVoucher.Code} created successfully!";
+            }
+            else
+            {
+                // Update Logic
+                DbContext.Vouchers.Update(currentVoucher);
+                statusMessage = $"Voucher {currentVoucher.Code} updated successfully!";
+            }
+            await DbContext.SaveChangesAsync();
+            statusClass = "alert-success";
+            isEditing = false;
+            await LoadVouchers();
+        }
+        catch (Exception ex)
+        {
+            statusMessage = "Error saving: " + ex.Message;
+            statusClass = "alert-danger";
+        }
+    }
+
+    // Deletes a voucher if it has no usage history
+    private async Task DeleteVoucher(int id)
+    {
+        var voucher = await DbContext.Vouchers.FindAsync(id);
+        if (voucher != null)
+        {
+            // Integrity Check: Do not delete if voucher has been used
+            var hasUsage = await DbContext.VoucherUsage.AnyAsync(u => u.VoucherId == id);
+            if (hasUsage)
+            {
+                statusMessage = "Cannot delete voucher because it has usage history. Deactivate it instead.";
+                statusClass = "alert-warning";
+                return;
+            }
+
+            DbContext.Vouchers.Remove(voucher);
+            await DbContext.SaveChangesAsync();
+            statusMessage = "Voucher deleted successfully.";
+            statusClass = "alert-success";
+            await LoadVouchers();
+        }
+    }
+}

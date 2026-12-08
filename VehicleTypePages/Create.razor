@@ -1,0 +1,74 @@
+﻿@page "/vehicletypes/create"
+@using Microsoft.EntityFrameworkCore
+@using RideNow.Domain
+@inject IDbContextFactory<RideNow.Data.RideNowContext> DbFactory
+@inject NavigationManager NavigationManager
+
+<PageTitle>Create</PageTitle>
+
+<h1>Create</h1>
+
+<h2>VehicleType</h2>
+<hr />
+<div class="row">
+    <div class="col-md-4">
+        <EditForm method="post" Model="VehicleType" OnValidSubmit="AddVehicleType" FormName="create" Enhance>
+            <DataAnnotationsValidator />
+            <ValidationSummary class="text-danger" role="alert"/>
+            <div class="mb-3">
+                <label for="class" class="form-label">Class:</label> 
+                <InputText id="class" @bind-Value="VehicleType.Class" class="form-control" /> 
+                <ValidationMessage For="() => VehicleType.Class" class="text-danger" /> 
+            </div>        
+            <div class="mb-3">
+                <label for="basefare" class="form-label">BaseFare:</label> 
+                <InputText id="basefare" @bind-Value="VehicleType.BaseFare" class="form-control" /> 
+                <ValidationMessage For="() => VehicleType.BaseFare" class="text-danger" /> 
+            </div>        
+            <div class="mb-3">
+                <label for="costperkm" class="form-label">CostPerKm:</label> 
+                <InputNumber id="costperkm" @bind-Value="VehicleType.CostPerKm" class="form-control" /> 
+                <ValidationMessage For="() => VehicleType.CostPerKm" class="text-danger" /> 
+            </div>        
+            <div class="mb-3">
+                <label for="datecreated" class="form-label">DateCreated:</label> 
+                <InputDate id="datecreated" @bind-Value="VehicleType.DateCreated" class="form-control" /> 
+                <ValidationMessage For="() => VehicleType.DateCreated" class="text-danger" /> 
+            </div>        
+            <div class="mb-3">
+                <label for="dateupdated" class="form-label">DateUpdated:</label> 
+                <InputDate id="dateupdated" @bind-Value="VehicleType.DateUpdated" class="form-control" /> 
+                <ValidationMessage For="() => VehicleType.DateUpdated" class="text-danger" /> 
+            </div>        
+            <div class="mb-3">
+                <label for="createdby" class="form-label">CreatedBy:</label> 
+                <InputText id="createdby" @bind-Value="VehicleType.CreatedBy" class="form-control" /> 
+                <ValidationMessage For="() => VehicleType.CreatedBy" class="text-danger" /> 
+            </div>        
+            <div class="mb-3">
+                <label for="updatedby" class="form-label">UpdatedBy:</label> 
+                <InputText id="updatedby" @bind-Value="VehicleType.UpdatedBy" class="form-control" /> 
+                <ValidationMessage For="() => VehicleType.UpdatedBy" class="text-danger" /> 
+            </div>        
+            <button type="submit" class="btn btn-primary">Create</button>
+        </EditForm>
+    </div>
+</div>
+
+<div>
+    <a href="/vehicletypes">Back to List</a>
+</div>
+
+@code {
+    [SupplyParameterFromForm]
+    private VehicleType VehicleType { get; set; } = new();
+
+    // To protect from overposting attacks, see https://learn.microsoft.com/aspnet/core/blazor/forms/#mitigate-overposting-attacks.
+    private async Task AddVehicleType()
+    {
+        using var context = DbFactory.CreateDbContext();
+        context.VehicleType.Add(VehicleType);
+        await context.SaveChangesAsync();
+        NavigationManager.NavigateTo("/vehicletypes");
+    }
+}

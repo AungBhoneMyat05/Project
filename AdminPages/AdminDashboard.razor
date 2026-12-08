@@ -1,0 +1,241 @@
+﻿@page "/admin/dashboard"
+@using Microsoft.AspNetCore.Authorization
+@using RideNow.Data
+@using RideNow.Domain
+@using Microsoft.EntityFrameworkCore
+@attribute [Authorize(Roles = "Admin")]
+@inject IDbContextFactory<RideNowContext> DbFactory
+@inject NavigationManager NavigationManager
+@rendermode InteractiveServer
+
+<PageTitle>Admin Dashboard - RideNow</PageTitle>
+
+<div class="container-fluid py-4 bg-light" style="min-height: 100vh;">
+    <div class="container" style="max-width: 1200px;">
+
+        <div class="d-flex justify-content-between align-items-center mb-4">
+            <div>
+                <h2 class="fw-bold text-dark mb-0">Admin Overview</h2>
+                <p class="text-muted">Welcome back! Here is what's happening today.</p>
+            </div>
+            <div class="text-end">
+                <span class="badge bg-dark p-2">@DateTime.Now.ToString("dd MMM yyyy")</span>
+            </div>
+        </div>
+
+        <div class="row g-3 mb-5">
+            <div class="col-md-3">
+                <div class="card border-0 shadow-sm h-100 border-start border-4 border-primary">
+                    <div class="card-body">
+                        <div class="text-muted text-uppercase small fw-bold">Total Users</div>
+                        <div class="d-flex justify-content-between align-items-center mt-2">
+                            <h2 class="fw-bold mb-0">@stats.TotalUsers</h2>
+                            <i class="bi bi-people fs-1 text-primary opacity-25"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card border-0 shadow-sm h-100 border-start border-4 border-warning">
+                    <div class="card-body">
+                        <div class="text-muted text-uppercase small fw-bold">Pending Rides</div>
+                        <div class="d-flex justify-content-between align-items-center mt-2">
+                            <h2 class="fw-bold mb-0">@stats.PendingRides</h2>
+                            <i class="bi bi-clock-history fs-1 text-warning opacity-25"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card border-0 shadow-sm h-100 border-start border-4 border-info">
+                    <div class="card-body">
+                        <div class="text-muted text-uppercase small fw-bold">Active Plans</div>
+                        <div class="d-flex justify-content-between align-items-center mt-2">
+                            <h2 class="fw-bold mb-0">@stats.ActiveRecurring</h2>
+                            <i class="bi bi-calendar-range fs-1 text-info opacity-25"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card border-0 shadow-sm h-100 border-start border-4 border-success">
+                    <div class="card-body">
+                        <div class="text-muted text-uppercase small fw-bold">Total Revenue</div>
+                        <div class="d-flex justify-content-between align-items-center mt-2">
+                            <h2 class="fw-bold mb-0">@stats.TotalRevenue.ToString("C")</h2>
+                            <i class="bi bi-wallet2 fs-1 text-success opacity-25"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <h5 class="fw-bold text-muted text-uppercase mb-3 ls-1">Management Console</h5>
+        <div class="row g-4">
+
+            <div class="col-md-4">
+                <div class="card h-100 border-0 shadow-sm hover-card" @onclick='() => NavigateTo("admin/users")'>
+                    <div class="card-body p-4 d-flex align-items-center">
+                        <div class="icon-box bg-primary-subtle text-primary rounded-circle p-3 me-3">
+                            <i class="bi bi-people-fill fs-3"></i>
+                        </div>
+                        <div>
+                            <h5 class="fw-bold mb-1">User Management</h5>
+                            <small class="text-muted">Manage Customers, Drivers, and Admins.</small>
+                        </div>
+                        <i class="bi bi-chevron-right ms-auto text-muted"></i>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-4">
+                <div class="card h-100 border-0 shadow-sm hover-card" @onclick='() => NavigateTo("admin/riderequests")'>
+                    <div class="card-body p-4 d-flex align-items-center">
+                        <div class="icon-box bg-warning-subtle text-warning rounded-circle p-3 me-3">
+                            <i class="bi bi-list-check fs-3"></i>
+                        </div>
+                        <div>
+                            <h5 class="fw-bold mb-1">Ride Requests</h5>
+                            <small class="text-muted">Monitor daily trips and assignments.</small>
+                        </div>
+                        <i class="bi bi-chevron-right ms-auto text-muted"></i>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-4">
+                <div class="card h-100 border-0 shadow-sm hover-card" @onclick='() => NavigateTo("admin/recurring-manager")'>
+                    <div class="card-body p-4 d-flex align-items-center">
+                        <div class="icon-box bg-info-subtle text-info rounded-circle p-3 me-3">
+                            <i class="bi bi-arrow-repeat fs-3"></i>
+                        </div>
+                        <div>
+                            <h5 class="fw-bold mb-1">Recurring Plans</h5>
+                            <small class="text-muted">Manage long-term schedules & assignments.</small>
+                        </div>
+                        <i class="bi bi-chevron-right ms-auto text-muted"></i>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-4">
+                <div class="card h-100 border-0 shadow-sm hover-card" @onclick='() => NavigateTo("admin/dispatch")'>
+                    <div class="card-body p-4 d-flex align-items-center">
+                        <div class="icon-box bg-danger-subtle text-danger rounded-circle p-3 me-3">
+                            <i class="bi bi-broadcast fs-3"></i>
+                        </div>
+                        <div>
+                            <h5 class="fw-bold mb-1">Dispatch Console</h5>
+                            <small class="text-muted">Real-time view of unassigned jobs.</small>
+                        </div>
+                        <i class="bi bi-chevron-right ms-auto text-muted"></i>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-4">
+                <div class="card h-100 border-0 shadow-sm hover-card" @onclick='() => NavigateTo("admin/payments")'>
+                    <div class="card-body p-4 d-flex align-items-center">
+                        <div class="icon-box bg-success-subtle text-success rounded-circle p-3 me-3">
+                            <i class="bi bi-cash-stack fs-3"></i>
+                        </div>
+                        <div>
+                            <h5 class="fw-bold mb-1">Transactions</h5>
+                            <small class="text-muted">View payment history and revenue.</small>
+                        </div>
+                        <i class="bi bi-chevron-right ms-auto text-muted"></i>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-4">
+                <div class="card h-100 border-0 shadow-sm hover-card" @onclick='() => NavigateTo("admin/cars")'>
+                    <div class="card-body p-4 d-flex align-items-center">
+                        <div class="icon-box bg-dark-subtle text-dark rounded-circle p-3 me-3">
+                            <i class="bi bi-car-front-fill fs-3"></i>
+                        </div>
+                        <div>
+                            <h5 class="fw-bold mb-1">Fleet Manager</h5>
+                            <small class="text-muted">Add, edit, or remove vehicles.</small>
+                        </div>
+                        <i class="bi bi-chevron-right ms-auto text-muted"></i>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+</div>
+
+<style>
+    /* Styling for letter spacing */
+    .ls-1 {
+        letter-spacing: 1px;
+    }
+
+    /* Hover effect for navigation cards: Lifts up and adds shadow */
+    .hover-card {
+        cursor: pointer;
+        transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+
+        .hover-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 .5rem 1rem rgba(0,0,0,.15) !important;
+        }
+
+    /* Styling for the circular icon background */
+    .icon-box {
+        width: 60px;
+        height: 60px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+</style>
+
+@code {
+    // Model to hold the calculated statistics
+    private DashboardStats stats = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadStats();
+    }
+
+    // Method to fetch and calculate stats from the database
+    private async Task LoadStats()
+    {
+        using var context = DbFactory.CreateDbContext();
+
+        // 1. Count Total Users
+        stats.TotalUsers = await context.Users.CountAsync();
+
+        // 2. Count Pending Ride Requests (Ad-hoc rides)
+        stats.PendingRides = await context.RideRequests.CountAsync(r => r.Status == "Pending");
+
+        // 3. Count Active Recurring Plans
+        stats.ActiveRecurring = await context.RecurringRides.CountAsync(r => r.ScheduleState == "Active" || r.ScheduleState == "Assigned");
+
+        // 4. Calculate Total Revenue from Completed Payments
+        // The null-coalescing operator (?? 0) ensures we don't return null if there are no payments
+        stats.TotalRevenue = await context.Payments
+            .Where(p => p.PaymentStatus == "Completed")
+            .SumAsync(p => (decimal?)p.Amount) ?? 0;
+    }
+
+    // Helper method to navigate to different pages
+    private void NavigateTo(string url)
+    {
+        NavigationManager.NavigateTo(url);
+    }
+
+    // Inner class definition for the stats model
+    public class DashboardStats
+    {
+        public int TotalUsers { get; set; }
+        public int PendingRides { get; set; }
+        public int ActiveRecurring { get; set; }
+        public decimal TotalRevenue { get; set; }
+    }
+}

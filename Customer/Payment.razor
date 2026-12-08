@@ -1,0 +1,387 @@
+﻿@page "/payment"
+@rendermode InteractiveServer
+@using Microsoft.AspNetCore.Authorization
+@using RideNow.Domain
+@using RideNow.Data
+@using Microsoft.EntityFrameworkCore
+@using System.Security.Claims
+@attribute [Authorize(Roles = "Customer")]
+@inject RideNowContext DbContext
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager NavigationManager
+
+<div class="container mt-4" style="max-width: 700px;">
+    @* --- SUCCESS STATE --- *@
+    @* Shown after payment processing completes successfully *@
+    @if (isSuccess)
+    {
+        <div class="card shadow-sm border-success">
+            <div class="card-body text-center p-5">
+                <div class="spinner-border text-success mb-3" role="status"></div>
+                <h2 class="fw-bold text-success">Payment Confirmed!</h2>
+                <p class="lead text-muted mb-4">Redirecting you to review your ride...</p>
+            </div>
+        </div>
+    }
+    else
+    {
+        <h2 class="mb-4 fw-bold">Complete Your Payment</h2>
+
+        @* --- ERROR ALERT --- *@
+        @if (!string.IsNullOrEmpty(errorMessage))
+        {
+            <div class="alert alert-danger alert-dismissible fade show shadow-sm">
+                <strong>Error:</strong> @errorMessage
+                <button type="button" class="btn-close" @onclick="() => errorMessage = string.Empty"></button>
+            </div>
+        }
+
+        @* --- LOADING STATE --- *@
+        @if (isLoading)
+        {
+            <div class="text-center py-5">
+                <div class="spinner-border text-primary" role="status"></div>
+                <p class="mt-3 text-muted">Loading secure checkout...</p>
+            </div>
+        }
+        // Only show payment details if data exists (Single Ride, Group, or Recurring Plan)
+        else if (rideRequest != null || groupRides.Any() || recurringPlan != null)
+        {
+            @* --- TRIP SUMMARY CARD --- *@
+            <div class="card mb-3 shadow-sm border-0 rounded-4 bg-light">
+                <div class="card-body">
+                    <h6 class="text-uppercase text-muted small fw-bold mb-3">Trip Summary</h6>
+                    @if (recurringPlan != null)
+                    {
+                        @* Show Plan Name for subscriptions *@
+                        <p class="mb-0"><strong>Plan:</strong> @recurringPlan.PlanName (@groupRides.Count Rides)</p>
+                    }
+                    else
+                    {
+                        @* Show Pickup/Dropoff for standard/group rides *@
+                        <div class="mb-2"><strong>From:</strong> @(rideRequest?.PickupLocation ?? groupRides.FirstOrDefault()?.PickupLocation ?? "N/A")</div>
+                        <div><strong>To:</strong> @(rideRequest?.DropoffLocation ?? groupRides.FirstOrDefault()?.DropoffLocation ?? "N/A")</div>
+                    }
+                </div>
+            </div>
+
+            @* --- VOUCHER INPUT SECTION --- *@
+            <div class="card mb-3 shadow-sm border-warning border-opacity-25 rounded-4">
+                <div class="card-body">
+                    <h6 class="text-uppercase text-muted small fw-bold mb-3">Promotions</h6>
+                    <div class="input-group">
+                        @* Voucher Code Input (Disabled if already applied) *@
+                        <input type="text" class="form-control text-uppercase fw-bold" placeholder="Voucher Code"
+                               @bind="voucherCode" disabled="@voucherApplied" />
+
+                        @* Apply / Remove Button Logic *@
+                        @if (!voucherApplied)
+                        {
+                            <button class="btn btn-warning fw-bold px-4" type="button" @onclick="ApplyVoucher" disabled="@isApplyingVoucher">
+                                @(isApplyingVoucher ? "..." : "Apply")
+                            </button>
+                        }
+                        else
+                        {
+                            <button class="btn btn-outline-danger" type="button" @onclick="RemoveVoucher">Remove</button>
+                        }
+                    </div>
+                    @* Voucher Feedback Message (Success/Error) *@
+                    @if (!string.IsNullOrEmpty(voucherMessage))
+                    {
+                        <div class="small mt-2 @(voucherApplied ? "text-success" : "text-danger")">
+                            @voucherMessage
+                        </div>
+                    }
+                </div>
+            </div>
+
+            @* --- FARE BREAKDOWN CARD --- *@
+            <div class="card mb-3 shadow-sm border-0 rounded-4">
+                <div class="card-body p-4">
+                    <div class="d-flex justify-content-between mb-2">
+                        <span class="text-muted">Base Fare</span>
+                        <span class="fw-bold">$@baseFare.ToString("0.00")</span>
+                    </div>
+                    @* Show Discount Row only if voucher is applied *@
+                    @if (voucherApplied)
+                    {
+                        <div class="d-flex justify-content-between mb-2 text-success fw-bold">
+                            <span>Discount (@appliedVoucherCode)</span>
+                            <span>-$@voucherDiscount.ToString("0.00")</span>
+                        </div>
+                    }
+                    <hr />
+                    <div class="d-flex justify-content-between align-items-center">
+                        <span class="h5 mb-0 fw-bold">Total Amount</span>
+                        <span class="h3 mb-0 text-primary fw-bolder">$@finalAmount.ToString("0.00")</span>
+                    </div>
+                </div>
+            </div>
+
+            @* --- PAYMENT METHOD SELECTION --- *@
+            <div class="card mb-4 shadow-sm border-0 rounded-4">
+                <div class="card-body">
+                    <h6 class="text-uppercase text-muted small fw-bold mb-3">Payment Method</h6>
+                    <div class="d-grid gap-2">
+                        @* Helper method GetPaymentMethodClass highlights the selected button *@
+                        <button class="btn @GetPaymentMethodClass("CreditCard")" @onclick='() => SelectPaymentMethod("CreditCard")'>💳 Credit Card</button>
+                        <button class="btn @GetPaymentMethodClass("PayNow")" @onclick='() => SelectPaymentMethod("PayNow")'>📱 PayNow</button>
+                        <button class="btn @GetPaymentMethodClass("Cash")" @onclick='() => SelectPaymentMethod("Cash")'>💵 Cash</button>
+                    </div>
+                </div>
+            </div>
+
+            @* --- CONFIRM PAYMENT BUTTON --- *@
+            <button class="btn btn-success btn-lg w-100 py-3 fw-bold rounded-pill mb-5" @onclick="ProcessPayment" disabled="@GetConfirmButtonDisabled()">
+                @if (isProcessing)
+                {
+                    <span class="spinner-border spinner-border-sm me-2"></span>
+                    <span>Processing...</span>
+                }
+                else
+                {
+                    <span>Confirm & Pay $@finalAmount.ToString("0.00")</span>
+                }
+            </button>
+        }
+    }
+</div>
+
+@code {
+    // URL Query Parameters to identify what is being paid for
+    [SupplyParameterFromQuery(Name = "rideId")] public int RideId { get; set; }
+    [SupplyParameterFromQuery(Name = "groupId")] public string? GroupId { get; set; }
+    [SupplyParameterFromQuery(Name = "planId")] public int PlanId { get; set; }
+
+    // Data Models
+    private RideRequest? rideRequest;
+    private RecurringRide? recurringPlan;
+    private List<RideRequest> groupRides = new();
+    private bool isGroupBooking = false;
+    private string? userId;
+
+    // Pricing Variables
+    private decimal baseFare = 0;
+    private decimal voucherDiscount = 0;
+    private decimal finalAmount = 0;
+
+    // UI State Flags
+    private bool isLoading = true;
+    private bool isProcessing = false;
+    private bool isSuccess = false;
+    private string selectedPaymentMethod = "";
+    private string errorMessage = "";
+
+    // Voucher Logic Variables
+    private string voucherCode = "";
+    private string? appliedVoucherCode;
+    private string voucherMessage = "";
+    private bool voucherApplied = false;
+    private bool isApplyingVoucher = false;
+    private int? appliedVoucherId = null;
+
+    // Initialization Logic
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            // 1. Get User ID
+            var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+            userId = authState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+            if (string.IsNullOrEmpty(userId))
+            {
+                errorMessage = "Session expired. Please login again.";
+                isLoading = false;
+                return;
+            }
+
+            // 2. Load Data based on Query Params (Plan vs Group vs Single Ride)
+            if (PlanId > 0)
+            {
+                recurringPlan = await DbContext.RecurringRides.FindAsync(PlanId);
+                groupRides = await DbContext.RideRequests.Where(r => r.CustomerId == userId && r.Status == "Scheduled").ToListAsync();
+                baseFare = groupRides.Sum(r => r.Price);
+            }
+            else if (!string.IsNullOrEmpty(GroupId))
+            {
+                isGroupBooking = true;
+                groupRides = await DbContext.RideRequests.Where(r => r.GroupBookingId == GroupId && r.CustomerId == userId).ToListAsync();
+                baseFare = groupRides.Sum(r => r.Price);
+            }
+            else if (RideId > 0)
+            {
+                rideRequest = await DbContext.RideRequests.FirstOrDefaultAsync(r => r.Id == RideId && r.CustomerId == userId);
+                baseFare = rideRequest?.Price ?? 0;
+            }
+
+            finalAmount = baseFare;
+        }
+        catch (Exception)
+        {
+            errorMessage = "Error loading payment data.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    // Voucher Validation & Application Logic
+    private async Task ApplyVoucher()
+    {
+        if (string.IsNullOrWhiteSpace(voucherCode)) return;
+        isApplyingVoucher = true;
+        voucherMessage = "";
+
+        // Check if voucher exists and is active
+        var v = await DbContext.Vouchers.FirstOrDefaultAsync(x => x.Code == voucherCode.ToUpper() && x.IsActive);
+
+        if (v == null || v.ExpiryDate < DateTime.Now)
+        {
+            voucherMessage = "Voucher code is invalid or expired.";
+        }
+        else if (v.MinimumPurchaseAmount.HasValue && baseFare < v.MinimumPurchaseAmount.Value)
+        {
+            voucherMessage = $"Min. spend of ${v.MinimumPurchaseAmount.Value:0.00} required.";
+        }
+        else if (v.CurrentUsageCount >= v.MaxUsageCount)
+        {
+            voucherMessage = "Usage limit reached.";
+        }
+        else
+        {
+            // Check usage per user limit
+            var userUsage = await DbContext.VoucherUsage.CountAsync(vu => vu.VoucherId == v.Id && vu.UserId == userId);
+            if (userUsage >= v.MaxUsagePerUser)
+            {
+                voucherMessage = "You've used this voucher the maximum number of times.";
+            }
+            else
+            {
+                // Apply Discount Calculation
+                appliedVoucherId = v.Id;
+                appliedVoucherCode = v.Code;
+                voucherDiscount = (v.VoucherType == "Percentage")
+                    ? baseFare * ((decimal)(v.DiscountPercentage ?? 0) / 100)
+                    : v.DiscountAmount;
+
+                // Cap discount at base fare (no negative prices)
+                if (voucherDiscount > baseFare) voucherDiscount = baseFare;
+                finalAmount = baseFare - voucherDiscount;
+                voucherApplied = true;
+                voucherMessage = "Discount applied!";
+            }
+        }
+        isApplyingVoucher = false;
+    }
+
+    // Remove Voucher Logic
+    private void RemoveVoucher()
+    {
+        voucherApplied = false;
+        voucherCode = "";
+        voucherDiscount = 0;
+        finalAmount = baseFare;
+        voucherMessage = "";
+        appliedVoucherId = null;
+    }
+
+    // UI Helpers for Payment Method Selection
+    private void SelectPaymentMethod(string method) => selectedPaymentMethod = method;
+    private bool GetConfirmButtonDisabled() => string.IsNullOrEmpty(selectedPaymentMethod) || isProcessing;
+    private string GetPaymentMethodClass(string method) => selectedPaymentMethod == method ? "btn-primary shadow" : "btn-outline-secondary";
+
+    // Main Payment Processing Logic
+    private async Task ProcessPayment()
+    {
+        isProcessing = true;
+        errorMessage = "";
+
+        try
+        {
+            // Generate one Transaction ID to link grouped payments logically
+            string uniquePaymentId = $"RN-{DateTime.Now:yyyyMMdd}-{Guid.NewGuid().ToString()[..8].ToUpper()}";
+
+            if (recurringPlan != null || isGroupBooking)
+            {
+                // 🟢 GROUP/PLAN LOGIC: Loop through EVERY ride and create a specific payment for it
+                foreach (var ride in groupRides)
+                {
+                    // 1. Calculate Proportional Math
+                    // (Distribute the total discount across all items proportionally)
+                    decimal proportion = baseFare > 0 ? (ride.Price / baseFare) : 0;
+                    decimal rideDiscount = Math.Round(voucherDiscount * proportion, 2);
+                    decimal rideAmount = ride.Price - rideDiscount;
+
+                    // 2. Create Individual Payment Record
+                    var individualPayment = new RideNow.Domain.Payment
+                    {
+                        BookingId = ride.Id, // <--- CRITICAL: Link to THIS specific ride ID
+                        Amount = rideAmount, // <--- CRITICAL: Only the amount for THIS car
+                        Discount = rideDiscount,
+                        PaymentMethod = selectedPaymentMethod,
+                        PaymentTime = DateTime.Now,
+                        PaymentStatus = "Completed",
+                        PaymentType = recurringPlan != null ? "RecurringPlan" : "GroupBooking",
+                        TransactionReference = uniquePaymentId // Shared ref code
+                    };
+
+                    DbContext.Payments.Add(individualPayment);
+
+                    // 3. Update Status
+                    ride.Status = (recurringPlan != null) ? "Accepted" : "Completed";
+                }
+
+                if (recurringPlan != null) recurringPlan.ScheduleState = "Paid";
+            }
+            else if (rideRequest != null)
+            {
+                // SINGLE RIDE LOGIC: Create one payment record
+                DbContext.Payments.Add(new RideNow.Domain.Payment
+                {
+                    BookingId = rideRequest.Id,
+                    Amount = finalAmount,
+                    PaymentMethod = selectedPaymentMethod,
+                    PaymentTime = DateTime.Now,
+                    PaymentStatus = "Completed",
+                    Discount = voucherDiscount,
+                    TransactionReference = uniquePaymentId
+                });
+                rideRequest.Status = "Completed";
+            }
+
+            // Voucher Usage Logic: Record usage if voucher was applied
+            if (appliedVoucherId.HasValue)
+            {
+                var v = await DbContext.Vouchers.FindAsync(appliedVoucherId.Value);
+                if (v != null)
+                {
+                    v.CurrentUsageCount++;
+                    DbContext.VoucherUsage.Add(new VoucherUsage
+                    {
+                        VoucherId = v.Id,
+                        UserId = userId ?? "Unknown",
+                        UsedDate = DateTime.Now,
+                        RideRequestId = rideRequest?.Id ?? (groupRides.FirstOrDefault()?.Id ?? 0)
+                    });
+                }
+            }
+
+            // Commit Changes to Database
+            await DbContext.SaveChangesAsync();
+            isSuccess = true;
+            StateHasChanged();
+
+            // Redirect after delay
+            await Task.Delay(2000);
+            NavigationManager.NavigateTo(isGroupBooking ? $"/rate-group/{GroupId}" : (recurringPlan != null ? "/customer/recurring-rides" : $"/rate-ride/{rideRequest?.Id}"));
+        }
+        catch (Exception ex)
+        {
+            errorMessage = "Database Error: " + ex.Message;
+            isProcessing = false;
+        }
+    }
+}

@@ -1,0 +1,280 @@
+﻿@page "/admin/users"
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.EntityFrameworkCore
+@using RideNow.Domain
+@using RideNow.Data
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize(Roles = "Admin")]
+@rendermode InteractiveServer
+
+@inject UserManager<RideNowUser> UserManager
+@inject RoleManager<IdentityRole> RoleManager
+@inject IDbContextFactory<RideNowContext> DbFactory
+
+<div class="container mt-4">
+    @* --- HEADER --- *@
+    @* Page Title and Icon *@
+    <div class="d-flex align-items-center mb-3">
+        <span class="fs-4 me-2">👥</span>
+        <h3>User Management</h3>
+    </div>
+
+    @* --- ADD/EDIT USER FORM CARD --- *@
+    @* Card border and header color change dynamically based on 'isEditing' state (Yellow/Orange for Edit, Green for Add) *@
+    <div class="card shadow-sm mb-4 border-top-0 border-start-0 border-end-0 border-4 @(isEditing ? "border-warning" : "border-success")">
+        <div class="card-header @(isEditing ? "bg-warning text-dark" : "bg-success text-white")">
+            <h5 class="mb-0">@(isEditing ? "✏️ Edit User Details" : "➕ Register New User")</h5>
+        </div>
+        <div class="card-body">
+            @* --- FEEDBACK MESSAGE ALERT --- *@
+            @* Displays success or error messages to the user *@
+            @if (!string.IsNullOrEmpty(message))
+            {
+                <div class="alert @(isError ? "alert-danger" : "alert-success") alert-dismissible fade show">
+                    @message
+                    <button type="button" class="btn-close" @onclick="() => message = null"></button>
+                </div>
+            }
+
+            @* --- INPUT FIELDS ROW --- *@
+            <div class="row g-3">
+                <div class="col-md-3">
+                    <label class="form-label text-muted small">First Name</label>
+                    <input @bind="currentUser.FirstName" class="form-control" placeholder="John" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label text-muted small">Last Name</label>
+                    <input @bind="currentUser.LastName" class="form-control" placeholder="Doe" />
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label text-muted small">Email (Login ID)</label>
+                    @* Email is disabled during Edit to prevent changing the primary identity *@
+                    <input @bind="currentUser.Email" class="form-control" placeholder="user@ridenow.com" disabled="@isEditing" />
+                    @if (isEditing)
+                    {
+                        <small class="text-muted" style="font-size: 0.75rem;">Cannot change email once registered.</small>
+                    }
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label text-muted small">Role</label>
+                    @* Dropdown to select User Role (Customer, Driver, Admin) *@
+                    <select @bind="selectedRole" class="form-select">
+                        <option value="Customer">Customer</option>
+                        <option value="Driver">Driver</option>
+                        <option value="Admin">Admin</option>
+                    </select>
+                </div>
+            </div>
+
+            @* --- INFO NOTE (Create Mode Only) --- *@
+            @if (!isEditing)
+            {
+                <div class="row mt-2">
+                    <div class="col-md-12">
+                        <small class="text-muted">ℹ️ Default password for new users will be: <strong>RideNow@123</strong></small>
+                    </div>
+                </div>
+            }
+
+            @* --- ACTION BUTTONS --- *@
+            <div class="d-flex justify-content-end gap-2 mt-3">
+                @if (isEditing)
+                {
+                    <button class="btn btn-secondary" @onclick="ResetForm">Cancel</button>
+                }
+                @* Save button text and color changes based on mode *@
+                <button class="btn @(isEditing ? "btn-warning" : "btn-success") px-4" @onclick="SaveUser">
+                    @(isEditing ? "Update User" : "Create User")
+                </button>
+            </div>
+        </div>
+    </div>
+
+    @* --- USER LIST TABLE --- *@
+    <h5 class="mt-4">Registered Users</h5>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle shadow-sm border">
+            <thead class="table-light">
+                <tr>
+                    <th>Name</th>
+                    <th>Email</th>
+                    <th>Role</th>
+                    <th style="width: 180px;">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var user in allUsers)
+                {
+                    @* Highlights the row if it's the user currently being edited *@
+                    <tr class="@(currentUser.Id == user.Id ? "table-warning" : "")">
+                        <td>@user.FirstName @user.LastName</td>
+                        <td>@user.Email</td>
+                        <td>
+                            @* Badge color changes based on role via GetRoleBadge() *@
+                            <span class="badge @GetRoleBadge(user.Role)">@user.Role</span>
+                        </td>
+                        <td>
+                            <button class="btn btn-sm btn-outline-primary me-2" @onclick="() => EditUser(user)">
+                                ✏️ Edit
+                            </button>
+                            <button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteUser(user)">
+                                🗑️ Delete
+                            </button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@code {
+    // Data Containers
+    private List<RideNowUser> allUsers = new();
+    private RideNowUser currentUser = new();
+
+    // Form State
+    private string selectedRole = "Customer";
+    private bool isEditing = false;
+    private string? message;
+    private bool isError = false;
+
+    // Initialization: Loads users when page opens
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadUsers();
+    }
+
+    // Fetches all users from the database, ordered by Role then Email
+    private async Task LoadUsers()
+    {
+        // Using DbContext directly is faster for simple lists than UserManager
+        using var context = DbFactory.CreateDbContext();
+        allUsers = await context.Users.OrderBy(u => u.Role).ThenBy(u => u.Email).ToListAsync();
+
+        // Reset current user object for the 'Add' form
+        if (!isEditing) currentUser = new RideNowUser();
+    }
+
+    // Helper to determine badge CSS class based on user role
+    private string GetRoleBadge(string role) => role switch
+    {
+        "Admin" => "bg-danger",
+        "Driver" => "bg-warning text-dark",
+        _ => "bg-info text-dark"
+    };
+
+    // 🟡 EDIT: Populates the form with data from the selected user row
+    private void EditUser(RideNowUser user)
+    {
+        currentUser = new RideNowUser
+        {
+            Id = user.Id,
+            FirstName = user.FirstName,
+            LastName = user.LastName,
+            Email = user.Email,
+            UserName = user.UserName,
+            Role = user.Role
+        };
+        selectedRole = user.Role ?? "Customer";
+        isEditing = true;
+        message = null;
+    }
+
+    // Resets the form to "Create New User" state
+    private void ResetForm()
+    {
+        currentUser = new RideNowUser();
+        selectedRole = "Customer";
+        isEditing = false;
+        message = null;
+    }
+
+    // 🟢 SAVE: Handles logic for both creating a new user and updating an existing one
+    private async Task SaveUser()
+    {
+        message = null; isError = false;
+
+        // Basic Validation
+        if (string.IsNullOrWhiteSpace(currentUser.Email))
+        {
+            message = "Email is required."; isError = true; return;
+        }
+
+        try
+        {
+            if (isEditing)
+            {
+                // --- UPDATE LOGIC ---
+                var userToUpdate = await UserManager.FindByIdAsync(currentUser.Id);
+                if (userToUpdate != null)
+                {
+                    userToUpdate.FirstName = currentUser.FirstName;
+                    userToUpdate.LastName = currentUser.LastName;
+
+                    // Role Change Logic: Remove old role -> Add new role -> Update property
+                    if (userToUpdate.Role != selectedRole)
+                    {
+                        await UserManager.RemoveFromRoleAsync(userToUpdate, userToUpdate.Role ?? "Customer");
+                        await UserManager.AddToRoleAsync(userToUpdate, selectedRole);
+                        userToUpdate.Role = selectedRole; // Update property manually for UI sync
+                    }
+
+                    var result = await UserManager.UpdateAsync(userToUpdate);
+                    if (result.Succeeded) message = "User updated successfully!";
+                    else { message = "Error updating user."; isError = true; }
+                }
+            }
+            else
+            {
+                // --- CREATE LOGIC ---
+                currentUser.UserName = currentUser.Email;
+                currentUser.Role = selectedRole;
+                currentUser.EmailConfirmed = true;
+
+                // Create user with a hardcoded default password for simplicity
+                var result = await UserManager.CreateAsync(currentUser, "RideNow@123");
+
+                if (result.Succeeded)
+                {
+                    await UserManager.AddToRoleAsync(currentUser, selectedRole);
+                    message = $"User created successfully! Default password is 'RideNow@123'.";
+                }
+                else
+                {
+                    message = string.Join(", ", result.Errors.Select(e => e.Description));
+                    isError = true;
+                }
+            }
+
+            // Refresh list if operation was successful
+            if (!isError)
+            {
+                await LoadUsers();
+                if (!isEditing) ResetForm();
+            }
+        }
+        catch (Exception ex)
+        {
+            message = $"System Error: {ex.Message}"; isError = true;
+        }
+    }
+
+    // 🔴 DELETE LOGIC: Removes a user from the system
+    private async Task DeleteUser(RideNowUser user)
+    {
+        // Safety Check: Prevent deleting the main admin
+        if (user.Email == "admin@ridenow.com")
+        {
+            message = "Cannot delete the main Admin account!"; isError = true; return;
+        }
+
+        var userToDelete = await UserManager.FindByIdAsync(user.Id);
+        if (userToDelete != null)
+        {
+            await UserManager.DeleteAsync(userToDelete);
+            await LoadUsers();
+            message = "User deleted successfully."; isError = false;
+        }
+    }
+}

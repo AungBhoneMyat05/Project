@@ -1,0 +1,965 @@
+﻿@page "/trackingpage"
+@rendermode InteractiveServer
+@using Microsoft.AspNetCore.Authorization
+@using RideNow.Domain
+@using RideNow.Data
+@using RideNow.Services
+@using Microsoft.EntityFrameworkCore
+@using System.Security.Claims
+
+@* --- CONFIGURATION & INJECTION --- *@
+@* Restricts access to Customers only *@
+@attribute [Authorize(Roles = "Customer")]
+@inject IDbContextFactory<RideNowContext> DbFactory
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager NavigationManager
+@implements IDisposable
+
+<PageTitle>Track Rides - RideNow</PageTitle>
+
+<div class="tracking-wrapper">
+
+    @* --- LOADING STATE --- *@
+    @* Shown while data is being fetched from the database *@
+    @if (isLoading)
+    {
+        <div class="loading-overlay">
+            <div class="spinner-border text-primary" style="width: 3rem; height: 3rem;" role="status"></div>
+            <p class="mt-3 text-muted fw-bold animate-pulse">Syncing with Fleet GPS...</p>
+        </div>
+    }
+    else
+    {
+        @* --- TABS NAVIGATION HEADER --- *@
+        @* Switches between Single Rides, Group Fleets, and Recurring Plans via 'activeTab' variable *@
+        <div class="card border-0 shadow-sm mb-4 rounded-4 overflow-hidden">
+            <div class="d-flex">
+                @* Tab 1: Single Rides *@
+                <button class="btn flex-grow-1 py-3 fw-bold @(activeTab == "single" ? "btn-primary" : "btn-light text-muted")"
+                        style="border-radius: 0;"
+                        @onclick='() => activeTab = "single"'>
+                    🚖 Single
+                    @if (singleRides.Count > 0)
+                    {
+                        <span class="badge bg-white text-primary ms-2 rounded-pill">@singleRides.Count</span>
+                    }
+                </button>
+                <div class="vr"></div>
+                @* Tab 2: Group/Fleet Rides *@
+                <button class="btn flex-grow-1 py-3 fw-bold @(activeTab == "group" ? "btn-primary" : "btn-light text-muted")"
+                        style="border-radius: 0;"
+                        @onclick='() => activeTab = "group"'>
+                    🚍 Fleet
+                    @if (activeGroups.Count > 0)
+                    {
+                        <span class="badge bg-white text-primary ms-2 rounded-pill">@activeGroups.Count</span>
+                    }
+                </button>
+                <div class="vr"></div>
+                @* Tab 3: Recurring Plans *@
+                <button class="btn flex-grow-1 py-3 fw-bold @(activeTab == "recurring" ? "btn-primary" : "btn-light text-muted")"
+                        style="border-radius: 0;"
+                        @onclick='() => activeTab = "recurring"'>
+                    📅 Plans
+                    @if (recurringGroups.Count > 0)
+                    {
+                        <span class="badge bg-white text-primary ms-2 rounded-pill">@recurringGroups.Count</span>
+                    }
+                </button>
+            </div>
+        </div>
+
+        @* --- TAB 1 CONTENT: SINGLE / LIVE RIDES --- *@
+        @if (activeTab == "single")
+        {
+            @* Empty State for Single Rides *@
+            @if (singleRides.Count == 0)
+            {
+                <div class="text-center py-5 fade-in-up">
+                    <div class="empty-state-icon mb-3 opacity-50 display-1">📭</div>
+                    <h3>No Active Single Rides</h3>
+                    <p class="text-muted">You have no standard on-demand rides in progress.</p>
+                    <a href="/book-ride" class="btn btn-outline-primary mt-3 px-4 rounded-pill fw-bold">Book Now</a>
+                </div>
+            }
+            else
+            {
+                @* List of Active Single Rides *@
+                <div class="mb-3 px-2">
+                    <h6 class="text-uppercase text-muted fw-bold small mb-1">Live Updates</h6>
+                </div>
+                @foreach (var ride in singleRides)
+                {
+                    @* Uses the reusable RenderFragment to draw the card *@
+                    @RenderRideCard(ride)
+                }
+            }
+        }
+
+        @* --- TAB 2 CONTENT: FLEET / GROUP TRACKING --- *@
+        @if (activeTab == "group")
+        {
+            @* Empty State for Groups *@
+            @if (activeGroups.Count == 0)
+            {
+                <div class="text-center py-5 fade-in-up">
+                    <div class="empty-state-icon mb-3 opacity-50 display-1">🚍</div>
+                    <h3>No Active Fleets</h3>
+                    <p class="text-muted">You have no group convoys organized at the moment.</p>
+                </div>
+            }
+            else
+            {
+                @* Iterate through each active group booking *@
+                @foreach (var group in activeGroups)
+                {
+                    var ridesInGroup = group.ToList();
+                    var isCompleted = ridesInGroup.All(r => r.Status == "Completed");
+                    // Logic to check if cars are on the way (not pending/cancelled/done)
+                    var isDispatched = ridesInGroup.Any(r => r.Status != "Pending" && r.Status != "Cancelled" && r.Status != "Completed");
+                    var totalPrice = ridesInGroup.Sum(r => r.Price);
+
+                    <div class="mb-5 fade-in-up">
+                        @* SCENARIO A: ALL RIDES COMPLETED (Show Receipt/Payment) *@
+                        @if (isCompleted)
+                        {
+                            <div class="receipt-container">
+                                <div class="receipt-card">
+                                    <div class="receipt-header">
+                                        <div class="check-circle"><i class="bi bi-check-lg"></i></div>
+                                        <h2>Trip Completed</h2>
+                                        <p>All vehicles have arrived safely.</p>
+                                    </div>
+                                    <div class="receipt-body">
+                                        <div class="d-flex justify-content-between mb-2">
+                                            <span class="text-muted">Group ID</span>
+                                            <span class="fw-bold">#@group.Key</span>
+                                        </div>
+                                        <div class="d-flex justify-content-between mb-2">
+                                            <span class="text-muted">Vehicles</span>
+                                            <span class="fw-bold">@ridesInGroup.Count</span>
+                                        </div>
+                                        <div class="d-flex justify-content-between align-items-center mt-3 pt-3 border-top">
+                                            <span class="text-muted">Total Fare</span>
+                                            <span class="fs-4 fw-bold text-dark">$@totalPrice.ToString("0.00")</span>
+                                        </div>
+                                    </div>
+                                    <div class="receipt-footer">
+                                        @* Button to pay for the whole group *@
+                                        <button class="btn btn-dark w-100 py-3 fw-bold shadow-lg" @onclick="() => RedirectToGroupPayment(group.Key)">
+                                            Make Payment <i class="bi bi-arrow-right ms-2"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        }
+                        @* SCENARIO B: DISPATCHED / LIVE TRACKING (Drivers assigned) *@
+                        else if (isDispatched)
+                        {
+                            <div class="dashboard-container">
+                                <div class="d-flex justify-content-between align-items-end mb-4">
+                                    <div>
+                                        <h6 class="text-uppercase text-muted fw-bold small mb-1">Group #@group.Key</h6>
+                                        <h2 class="fw-bold mb-0">Live Fleet Tracking</h2>
+                                    </div>
+                                    <div class="text-end">
+                                        <div class="live-badge mb-2">
+                                            <span class="blink-dot"></span> Live Updates
+                                        </div>
+                                        @* 🛑 CANCEL DISPATCHED FLEET *@
+                                        <button class="btn btn-light text-danger btn-sm border-0 fw-bold shadow-sm mt-2"
+                                                @onclick="() => OpenCancelGroupModal(group.Key)">
+                                            Cancel Fleet
+                                        </button>
+                                    </div>
+                                </div>
+                                <div class="row g-4">
+                                    @* Render individual cards for cars in the fleet *@
+                                    @foreach (var ride in ridesInGroup)
+                                    {
+                                        <div class="col-md-12">
+                                            @RenderRideCard(ride, false)
+                                        </div>
+                                    }
+                                </div>
+                            </div>
+                        }
+                        @* SCENARIO C: PENDING / ORGANIZING (Searching for drivers) *@
+                        else
+                        {
+                            <div class="pending-container">
+                                <div class="text-center mb-5">
+                                    <div class="radar-pulse mx-auto mb-4"><i class="bi bi-search"></i></div>
+                                    <h3 class="fw-bold">Organizing Fleet #@group.Key</h3>
+                                    <p class="text-muted">We are coordinating your @ridesInGroup.Count vehicle convoy.</p>
+                                </div>
+                                @* Animated Step Indicator *@
+                                <div class="steps-container mb-5">
+                                    <div class="step completed"><div class="step-icon"><i class="bi bi-file-text"></i></div></div>
+                                    <div class="step-line active"></div>
+                                    <div class="step active"><div class="step-icon"><i class="bi bi-person-check"></i></div></div>
+                                    <div class="step-line"></div>
+                                    <div class="step"><div class="step-icon"><i class="bi bi-send"></i></div></div>
+                                </div>
+
+                                @* 🛑 CANCEL PENDING FLEET *@
+                                <div class="text-center mt-4">
+                                    <button class="btn btn-outline-danger px-4 rounded-pill fw-bold"
+                                            @onclick="() => OpenCancelGroupModal(group.Key)">
+                                        Cancel Request
+                                    </button>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+            }
+        }
+
+        @* --- TAB 3 CONTENT: RECURRING PLANS --- *@
+        @if (activeTab == "recurring")
+        {
+            @* Empty State for Plans *@
+            @if (recurringGroups.Count == 0)
+            {
+                <div class="text-center py-5 fade-in-up">
+                    <div class="empty-state-icon mb-3 opacity-50 display-1">📅</div>
+                    <h3>No Recurring Plans</h3>
+                    <p class="text-muted">You don't have any active subscription plans.</p>
+                    <a href="/customer/recurring-rides" class="btn btn-outline-primary mt-3 px-4 rounded-pill fw-bold">Create Plan</a>
+                </div>
+            }
+            else
+            {
+                <div class="mb-3 px-2">
+                    <h6 class="text-uppercase text-muted fw-bold small mb-1">Your Subscriptions</h6>
+                </div>
+                @foreach (var group in recurringGroups)
+                {
+                    // Find the next upcoming ride in the schedule
+                    var nextRide = group.OrderBy(r => r.RequestTime).FirstOrDefault(r => r.RequestTime >= DateTime.Now) ?? group.Last();
+                    var remainingCount = group.Count(r => r.Status == "Scheduled" || r.Status == "Accepted");
+
+                    <div class="card border-0 shadow-sm mb-4 rounded-4 overflow-hidden fade-in-up">
+                        <div class="card-header bg-primary text-white p-3 d-flex justify-content-between align-items-center">
+                            <div>
+                                <span class="badge bg-white text-primary rounded-pill mb-1">Plan #@group.Key</span>
+                                <h5 class="mb-0 fw-bold">Recurring Schedule</h5>
+                            </div>
+                            <div class="text-end">
+                                <h2 class="mb-0 fw-bold">@remainingCount</h2>
+                                <small class="opacity-75">Rides Left</small>
+                            </div>
+                        </div>
+                        <div class="card-body p-0">
+                            @* Next Ride Summary Header *@
+                            <div class="p-3 bg-light border-bottom">
+                                <small class="text-uppercase text-muted fw-bold ls-1">Next Upcoming Ride</small>
+                                <div class="d-flex justify-content-between align-items-center mt-2">
+                                    <div>
+                                        <h5 class="fw-bold text-dark mb-0">@nextRide.RequestTime.ToString("dd MMM (ddd)")</h5>
+                                        <span class="text-primary fw-bold">@nextRide.RequestTime.ToString("hh:mm tt")</span>
+                                    </div>
+                                    @if (nextRide.RequestTime.Date == DateTime.Today)
+                                    {
+                                        <span class="badge bg-success animate-pulse px-3 py-2">TODAY</span>
+                                    }
+                                </div>
+                            </div>
+                            @* Embedded Ride Card for the Next Ride *@
+                            <div class="p-3">
+                                @RenderRideCard(nextRide, isEmbedded: true)
+                            </div>
+
+                            @* Accordion to show all future dates *@
+                            <div class="accordion accordion-flush" id="accordion-@group.Key">
+                                <div class="accordion-item">
+                                    <h2 class="accordion-header">
+                                        <button class="accordion-button collapsed fw-bold text-muted" type="button" data-bs-toggle="collapse" data-bs-target="#collapse-@group.Key">
+                                            See All Future Dates
+                                        </button>
+                                    </h2>
+                                    <div id="collapse-@group.Key" class="accordion-collapse collapse" data-bs-parent="#accordion-@group.Key">
+                                        <div class="accordion-body p-0">
+                                            <ul class="list-group list-group-flush">
+                                                @foreach (var futureRide in group.OrderBy(r => r.RequestTime).Take(5))
+                                                {
+                                                    <li class="list-group-item d-flex justify-content-between align-items-center py-3">
+                                                        <span>@futureRide.RequestTime.ToString("dd MMM yyyy")</span>
+                                                        <span class="badge bg-light text-dark border">@futureRide.Status</span>
+                                                    </li>
+                                                }
+                                                <li class="list-group-item text-center text-muted small py-2">
+                                                    <em>+ @(Math.Max(0, group.Count() - 5)) more rides...</em>
+                                                </li>
+                                            </ul>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                }
+            }
+        }
+    }
+
+    @* --- SHARED CANCEL MODAL --- *@
+    @* This modal is reused for cancelling both Single Rides and entire Fleets *@
+    @if (showCancelModal)
+    {
+        <div class="modal-backdrop fade show"></div>
+        <div class="modal fade show d-block" tabindex="-1">
+            <div class="modal-dialog modal-dialog-centered px-4">
+                <div class="modal-content border-0 shadow-lg rounded-5 overflow-hidden">
+                    <div class="modal-body p-5 text-center">
+                        <i class="bi bi-exclamation-octagon text-danger display-4 mb-3"></i>
+
+                        @if (selectedGroupId != null)
+                        {
+                            <h4 class="fw-bold">Cancel Fleet #@selectedGroupId?</h4>
+                            <p class="text-muted mb-4">This will cancel ALL vehicles in this group booking. This cannot be undone.</p>
+                            <div class="d-grid gap-2">
+                                <button class="btn btn-danger btn-lg rounded-pill fw-bold" @onclick="ConfirmCancelGroup">Yes, Cancel Fleet</button>
+                                <button class="btn btn-light btn-lg rounded-pill fw-bold text-muted" @onclick="CloseModal">Keep Fleet</button>
+                            </div>
+                        }
+                        else if (selectedRide != null)
+                        {
+                            <h4 class="fw-bold">Cancel Ride #@selectedRide.Id?</h4>
+                            <p class="text-muted mb-4">You are about to cancel this specific vehicle request. This action cannot be undone.</p>
+                            <div class="d-grid gap-2">
+                                <button class="btn btn-danger btn-lg rounded-pill fw-bold" @onclick="ConfirmCancelRide">Cancel Ride</button>
+                                <button class="btn btn-light btn-lg rounded-pill fw-bold text-muted" @onclick="CloseModal">Keep Ride</button>
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    // --- STATE MANAGEMENT VARIABLES ---
+    private string activeTab = "single";
+    private bool isLoading = true;
+    private bool showCancelModal = false;
+    private RideRequest? selectedRide;
+    private string? selectedGroupId;
+    private System.Threading.Timer? statusCheckTimer;
+    private string? userGuid;
+
+    // --- DATA CONTAINERS ---
+    private List<RideRequest> singleRides = new();
+    // Groups ride requests by their GroupBookingId to separate fleets/plans
+    private List<IGrouping<string, RideRequest>> recurringGroups = new();
+    private List<IGrouping<string, RideRequest>> activeGroups = new();
+    // Cache for Driver/Vehicle info to avoid N+1 queries
+    private Dictionary<int, DriverDisplayInfo> driverLookup = new();
+
+    public class DriverDisplayInfo
+    {
+        public string Name { get; set; } = "Searching...";
+        public string Plate { get; set; } = "---";
+        public string Model { get; set; } = "Allocating...";
+    }
+
+    // --- REUSABLE RENDER FRAGMENT: RIDE CARD ---
+    // Defines the UI for a single ride card so it can be reused in Single, Fleet, and Plan tabs
+    private RenderFragment RenderRideCard(RideRequest ride, bool isEmbedded = false) => __builder =>
+    {
+        <div class="@(isEmbedded ? "" : "vehicle-card mb-4 fade-in-up")">
+            @* Visual colored status bar at the top of the card *@
+            @if (!isEmbedded)
+            {
+                <div class="status-line @GetStatusColor(ride.Status)"></div>
+            }
+
+            <div class="@(isEmbedded ? "" : "card-body p-4")">
+                @* Completed State: Shows Arrival Checkmark & Pay Button *@
+                @if (ride.Status == "Completed")
+                {
+                    <div class="text-center py-4">
+                        <div class="check-circle"><i class="bi bi-check-lg"></i></div>
+                        <h4 class="fw-bold">Arrival Confirmed</h4>
+                        <p class="small text-muted">Ride #@ride.Id</p>
+                        @* Payment Button for Single Rides *@
+                        @if (string.IsNullOrEmpty(ride.GroupBookingId))
+                        {
+                            <button class="btn btn-dark w-100 py-3 fw-bold rounded-4 shadow mt-3" @onclick="() => RedirectToPayment(ride.Id)">
+                                Pay $@ride.Price.ToString("0.00") <i class="bi bi-credit-card-2-back ms-2"></i>
+                            </button>
+                        }
+                        else
+                        {
+                            <p class="text-primary fw-bold mt-2">Part of Fleet #@ride.GroupBookingId</p>
+                        }
+                    </div>
+                }
+                @* Active State: Shows Car Icon, Route, and Driver *@
+                else
+                {
+                    <div class="d-flex justify-content-between align-items-start mb-4">
+                        <div class="d-flex align-items-center gap-3">
+                            <div class="icon-square @(ride.RequestedCarType == "Van" ? "bg-warning-soft" : "bg-primary-soft")">
+                                <i class="bi @(ride.RequestedCarType == "Van" ? "bi-bus-front-fill" : "bi-car-front-fill")"></i>
+                            </div>
+                            <div>
+                                <h5 class="fw-bold mb-0">@GetVehicleInfo(ride.Id)</h5>
+                                <div class="text-muted extra-small">ID: #@ride.Id • @ride.RequestedCarType</div>
+                            </div>
+                        </div>
+                        <div class="status-chip @GetStatusColor(ride.Status)">@ride.Status</div>
+                    </div>
+
+                    @* Visual Timeline for Pickup/Dropoff *@
+                    <div class="location-timeline mb-4">
+                        <div class="loc-item">
+                            <div class="loc-dot pickup"></div>
+                            <div class="loc-text">@ride.PickupLocation</div>
+                        </div>
+                        <div class="loc-line"></div>
+                        <div class="loc-item">
+                            <div class="loc-dot dropoff"></div>
+                            <div class="loc-text">@ride.DropoffLocation</div>
+                        </div>
+                    </div>
+
+                    @* Driver Details Box *@
+                    <div class="driver-section p-3 rounded-4 bg-light">
+                        <div class="d-flex align-items-center justify-content-between">
+                            <div class="d-flex align-items-center gap-2">
+                                <div class="driver-avatar"><i class="bi bi-person-fill"></i></div>
+                                <div>
+                                    <div class="fw-bold small">@GetDriverName(ride.Id)</div>
+                                    <div class="license-plate">@GetLicensePlate(ride.Id)</div>
+                                </div>
+                            </div>
+                            @* 🟢 CANCEL BUTTON FOR SINGLE RIDES *@
+                            @if (ride.Status == "Pending" || ride.Status == "Scheduled")
+                            {
+                                <button class="btn btn-sm btn-outline-danger border-0" @onclick="() => OpenCancelRideModal(ride)">Cancel</button>
+                            }
+                        </div>
+                    </div>
+                }
+            </div>
+        </div>
+    };
+
+    // --- INITIALIZATION ---
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        userGuid = authState.User.FindFirst(c => c.Type == ClaimTypes.NameIdentifier)?.Value;
+        if (string.IsNullOrEmpty(userGuid)) { isLoading = false; return; }
+
+        await LoadData();
+        // Set up a timer to poll for updates every 5 seconds (Real-time effect)
+        statusCheckTimer = new System.Threading.Timer(async _ => await InvokeAsync(LoadData), null, 5000, 5000);
+    }
+
+    // --- DATA LOADING LOGIC ---
+    private async Task LoadData()
+    {
+        using var context = DbFactory.CreateDbContext();
+
+        // 1. Fetch ALL active rides for the user (not Cancelled)
+        var allRides = await context.RideRequests
+            .AsNoTracking()
+            .Where(r => r.CustomerId == userGuid && r.Status != "Cancelled")
+            .OrderBy(r => r.RequestTime)
+            .ToListAsync();
+
+        var allRideIds = allRides.Select(r => r.Id).ToList();
+
+        // 2. Fetch Payment Status to filter out rides that are already paid for
+        // 🟢 FIX 1: Broader Payment Status Check (Include 'Paid' and 'Success' too)
+        var paidRideIds = await context.Payments
+            .AsNoTracking()
+            .Where(p => allRideIds.Contains(p.BookingId) &&
+                        (p.PaymentStatus == "Completed" || p.PaymentStatus == "Paid" || p.PaymentStatus == "Success"))
+            .Select(p => p.BookingId)
+            .ToListAsync();
+
+        // Check if there is an unpaid completed single ride and redirect immediately
+        var unpaidCompletedSingleRide = allRides.FirstOrDefault(r =>
+            string.IsNullOrEmpty(r.GroupBookingId) &&
+            r.Status == "Completed" &&
+            !paidRideIds.Contains(r.Id));
+
+        if (unpaidCompletedSingleRide != null)
+        {
+            NavigationManager.NavigateTo($"/payment?rideId={unpaidCompletedSingleRide.Id}");
+            return;
+        }
+
+        // Filter: Keep rides that are part of a group, OR (unpaid and active single rides)
+        var displayRides = allRides
+            .Where(r =>
+                !string.IsNullOrEmpty(r.GroupBookingId) ||
+                (!paidRideIds.Contains(r.Id) && r.Status != "Completed" && r.Status != "Paid")
+             )
+            .ToList();
+
+        // Separate Single Rides
+        singleRides = displayRides
+            .Where(r => string.IsNullOrEmpty(r.GroupBookingId))
+            .ToList();
+
+        // Separate Group Rides
+        var allGroupedRides = displayRides
+            .Where(r => !string.IsNullOrEmpty(r.GroupBookingId))
+            .GroupBy(r => r.GroupBookingId!)
+            .ToList();
+
+        activeGroups = new List<IGrouping<string, RideRequest>>();
+        recurringGroups = new List<IGrouping<string, RideRequest>>();
+
+        // Categorize Groups into "Active Fleet" vs "Recurring Plan"
+        foreach (var group in allGroupedRides)
+        {
+            var firstRide = group.Min(r => r.RequestTime);
+            var lastRide = group.Max(r => r.RequestTime);
+            var timeSpan = lastRide - firstRide;
+
+            // If range > 24 hours, treat as Recurring Plan
+            if (timeSpan.TotalHours > 24)
+            {
+                recurringGroups.Add(group);
+            }
+            else
+            {
+                // 🟢 FIX 2: Better logic for hiding "Done" groups
+                // Hide if paid. Show if unpaid (even if completed).
+                bool isAnyPaid = group.Any(r => paidRideIds.Contains(r.Id));
+                bool isFullyComplete = group.All(r => r.Status == "Completed");
+
+                // Only show if user still needs to interact with it (Track it or Pay it)
+                if (!isAnyPaid || !isFullyComplete)
+                {
+                    activeGroups.Add(group);
+                }
+            }
+        }
+
+        // 3. Fetch Driver/Vehicle Details for visible rides
+        var visibleRideIds = singleRides.Select(r => r.Id)
+            .Concat(activeGroups.SelectMany(g => g).Select(r => r.Id))
+            .Concat(recurringGroups.Select(g => g.OrderBy(r => r.RequestTime).FirstOrDefault()?.Id ?? 0))
+            .Distinct();
+
+        foreach (var rideId in visibleRideIds)
+        {
+            if (rideId == 0) continue;
+            // Only fetch if not already cached or if still searching
+            if (!driverLookup.ContainsKey(rideId) || driverLookup[rideId].Name == "Searching...")
+            {
+                var ride = allRides.FirstOrDefault(r => r.Id == rideId);
+                if (ride != null && !string.IsNullOrEmpty(ride.DriverId))
+                {
+                    var driverUser = await context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == ride.DriverId);
+                    var details = await context.DriverDetails.AsNoTracking().FirstOrDefaultAsync(d => d.UserId == ride.DriverId);
+                    var info = new DriverDisplayInfo();
+                    if (driverUser != null) info.Name = $"{driverUser.FirstName} {driverUser.LastName}";
+                    if (details?.VehicleId != null)
+                    {
+                        var vehicle = await context.Vehicles.AsNoTracking().FirstOrDefaultAsync(v => v.Id == details.VehicleId);
+                        if (vehicle != null)
+                        {
+                            info.Plate = vehicle.LicensePlateNumber;
+                            info.Model = $"{vehicle.Make} {vehicle.Model}";
+                        }
+                    }
+                    driverLookup[rideId] = info;
+                }
+            }
+        }
+        isLoading = false;
+        StateHasChanged();
+    }
+
+    private void RedirectToPayment(int rideId) => NavigationManager.NavigateTo($"/payment?rideId={rideId}", forceLoad: true);
+    private void RedirectToGroupPayment(string groupId) => NavigationManager.NavigateTo($"/payment?groupId={groupId}", forceLoad: true);
+
+    // --- MODAL & CANCELLATION HANDLERS ---
+    private void OpenCancelRideModal(RideRequest ride) { selectedRide = ride; selectedGroupId = null; showCancelModal = true; }
+    private void OpenCancelGroupModal(string groupId) { selectedGroupId = groupId; selectedRide = null; showCancelModal = true; }
+    private void CloseModal() { showCancelModal = false; selectedRide = null; selectedGroupId = null; }
+
+    // Logic to cancel a single ride
+    private async Task ConfirmCancelRide()
+    {
+        if (selectedRide == null) return;
+        using var context = DbFactory.CreateDbContext();
+        var ride = await context.RideRequests.FindAsync(selectedRide.Id);
+        if (ride != null)
+        {
+            ride.Status = "Cancelled";
+            await context.SaveChangesAsync();
+            // 🟢 FIX 3: Redirect to home or booking after cancellation
+            NavigationManager.NavigateTo("/book-ride", true);
+        }
+        CloseModal();
+    }
+
+    // Logic to cancel an entire group fleet
+    private async Task ConfirmCancelGroup()
+    {
+        if (selectedGroupId == null) return;
+        using var context = DbFactory.CreateDbContext();
+        var rides = await context.RideRequests.Where(r => r.GroupBookingId == selectedGroupId).ToListAsync();
+        foreach (var ride in rides)
+        {
+            if (ride.Status != "Completed" && ride.Status != "Paid")
+            {
+                ride.Status = "Cancelled";
+            }
+        }
+        await context.SaveChangesAsync();
+        // 🟢 FIX 3: Redirect to home or booking after cancellation
+        NavigationManager.NavigateTo("/book-ride", true);
+        CloseModal();
+    }
+
+    // --- DISPLAY HELPERS ---
+    private string GetDriverName(int id) => driverLookup.TryGetValue(id, out var info) ? info.Name : "Allocating Driver...";
+    private string GetLicensePlate(int id) => driverLookup.TryGetValue(id, out var info) ? info.Plate : "---";
+    private string GetVehicleInfo(int id) => driverLookup.TryGetValue(id, out var info) ? info.Model : "Standard Vehicle";
+    private string GetStatusColor(string status) => status switch { "Completed" => "success", "Accepted" => "primary", "In Progress" => "info", _ => "secondary" };
+
+    public void Dispose() => statusCheckTimer?.Dispose();
+}
+
+<style>
+    /* Merged Styles from your provided code */
+    .tracking-wrapper {
+        max-width: 600px;
+        margin: 1rem auto;
+        padding-bottom: 5rem;
+    }
+
+    .loading-overlay {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        height: 70vh;
+    }
+
+    .fade-in-up {
+        animation: fadeInUp 0.4s ease-out;
+    }
+
+    @@keyframes fadeInUp {
+        from {
+            opacity: 0;
+            transform: translateY(15px);
+        }
+
+        to {
+            opacity: 1;
+            transform: translateY(0);
+        }
+    }
+
+    /* Vehicle Card */
+    .vehicle-card {
+        background: white;
+        border-radius: 28px;
+        box-shadow: 0 15px 35px rgba(0,0,0,0.05);
+        overflow: hidden;
+        position: relative;
+        border: 1px solid #eee;
+    }
+
+    /* Status Lines */
+    .status-line {
+        height: 5px;
+        width: 100%;
+    }
+
+        .status-line.primary {
+            background: #007bff;
+        }
+
+        .status-line.info {
+            background: #17a2b8;
+        }
+
+        .status-line.success {
+            background: #28a745;
+        }
+
+        .status-line.secondary {
+            background: #6c757d;
+        }
+
+    /* Icons */
+    .icon-square {
+        width: 50px;
+        height: 50px;
+        border-radius: 15px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1.5rem;
+    }
+
+    .bg-primary-soft {
+        background: #e7f1ff;
+        color: #007bff;
+    }
+
+    .bg-warning-soft {
+        background: #fff3cd;
+        color: #856404;
+    }
+
+    /* Timeline */
+    .location-timeline {
+        border-left: 2px dashed #dee2e6;
+        margin-left: 25px;
+        padding-left: 20px;
+        position: relative;
+    }
+
+    .loc-item {
+        position: relative;
+        padding-bottom: 15px;
+    }
+
+    .loc-dot {
+        position: absolute;
+        left: -27px;
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        top: 5px;
+        border: 2px solid white;
+    }
+
+        .loc-dot.pickup {
+            background: #007bff;
+            box-shadow: 0 0 0 3px rgba(0,123,255,0.2);
+        }
+
+        .loc-dot.dropoff {
+            background: #dc3545;
+            box-shadow: 0 0 0 3px rgba(220,53,69,0.2);
+        }
+
+    .loc-text {
+        font-size: 0.85rem;
+        font-weight: 600;
+        color: #495057;
+    }
+
+    /* Driver & Chips */
+    .license-plate {
+        background: #fcd34d;
+        color: black;
+        font-family: 'Monaco', monospace;
+        font-weight: 900;
+        padding: 1px 8px;
+        border-radius: 5px;
+        border: 1.5px solid black;
+        display: inline-block;
+        font-size: 0.7rem;
+    }
+
+    .driver-avatar {
+        width: 40px;
+        height: 40px;
+        background: #dee2e6;
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .status-chip {
+        font-size: 0.7rem;
+        font-weight: 800;
+        text-transform: uppercase;
+        padding: 4px 12px;
+        border-radius: 20px;
+    }
+
+        .status-chip.primary {
+            background: #e7f1ff;
+            color: #007bff;
+        }
+
+        .status-chip.info {
+            background: #d1ecf1;
+            color: #0c5460;
+        }
+
+        .status-chip.secondary {
+            background: #e9ecef;
+            color: #495057;
+        }
+
+    .check-circle {
+        width: 60px;
+        height: 60px;
+        background: #28a745;
+        color: white;
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 2rem;
+        margin: 0 auto 1rem;
+    }
+
+    /* Group / Pending Specific */
+    .pending-container {
+        background: white;
+        padding: 3rem;
+        border-radius: 24px;
+        box-shadow: 0 10px 40px rgba(0,0,0,0.05);
+        text-align: center;
+    }
+
+    .radar-pulse {
+        width: 80px;
+        height: 80px;
+        background: #eff6ff;
+        color: #3b82f6;
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 2rem;
+        position: relative;
+    }
+
+        .radar-pulse::after {
+            content: '';
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            border-radius: 50%;
+            border: 2px solid #3b82f6;
+            animation: radar 2s infinite;
+            opacity: 0;
+        }
+
+    @@keyframes radar {
+        0% {
+            transform: scale(1);
+            opacity: 0.6;
+        }
+
+        100% {
+            transform: scale(1.6);
+            opacity: 0;
+        }
+    }
+
+    .steps-container {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        margin-top: 2rem;
+    }
+
+    .step {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        position: relative;
+        width: 80px;
+    }
+
+    .step-icon {
+        width: 40px;
+        height: 40px;
+        border-radius: 50%;
+        background: #f1f5f9;
+        color: #94a3b8;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        z-index: 2;
+    }
+
+    .step.active .step-icon {
+        background: #3b82f6;
+        color: white;
+    }
+
+    .step-line {
+        flex: 1;
+        height: 2px;
+        background: #e2e8f0;
+    }
+
+        .step-line.active {
+            background: #3b82f6;
+        }
+
+    .live-badge {
+        background: #ecfdf5;
+        color: #059669;
+        border: 1px solid #a7f3d0;
+        padding: 6px 16px;
+        border-radius: 30px;
+        font-weight: 700;
+        font-size: 0.85rem;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+    }
+
+    .blink-dot {
+        width: 8px;
+        height: 8px;
+        background: #10b981;
+        border-radius: 50%;
+        animation: blink 1.5s infinite;
+    }
+
+    @@keyframes blink {
+        0% {
+            opacity: 1;
+        }
+
+        50% {
+            opacity: 0.4;
+        }
+
+        100% {
+            opacity: 1;
+        }
+    }
+
+    .receipt-container {
+        max-width: 450px;
+        margin: 0 auto;
+    }
+
+    .receipt-card {
+        background: white;
+        border-radius: 24px;
+        padding: 2rem;
+        box-shadow: 0 20px 60px rgba(0,0,0,0.1);
+        text-align: center;
+    }
+
+    .receipt-body {
+        background: #f9fafb;
+        border-radius: 12px;
+        padding: 1.5rem;
+        margin: 2rem 0;
+        text-align: left;
+    }
+
+    .modal-backdrop {
+        background: rgba(0,0,0,0.6);
+        backdrop-filter: blur(5px);
+    }
+</style>

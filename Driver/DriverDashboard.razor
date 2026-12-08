@@ -1,0 +1,474 @@
+﻿@page "/driver-dashboard"
+@rendermode InteractiveServer
+@using Microsoft.AspNetCore.Authorization
+@using RideNow.Domain
+@using RideNow.Data
+@using RideNow.Services
+@using Microsoft.EntityFrameworkCore
+@using System.Security.Claims
+
+@* --- CONFIGURATION & SECURITY --- *@
+@* Restricts access to users with the 'Driver' role only *@
+@attribute [Authorize(Roles = "Driver")]
+@inject IDbContextFactory<RideNowContext> DbFactory
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager NavigationManager
+@inject RideStatusService RideStatusService
+@implements IDisposable
+
+<div class="container mt-4" style="max-width: 900px;">
+
+    @* --- HEADER SECTION --- *@
+    @* Displays Dashboard Title, Date, and Driver's Vehicle Type *@
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h3 class="fw-bold mb-0 text-dark">🚖 Driver Dashboard</h3>
+            <span class="text-muted small">@DateTime.Now.ToString("dddd, dd MMM yyyy")</span>
+            @if (!string.IsNullOrEmpty(driverVehicleType))
+            {
+                <span class="badge bg-secondary ms-2">Vehicle: @driverVehicleType</span>
+            }
+        </div>
+
+        @* --- STATUS INDICATOR --- *@
+        <div class="bg-white px-3 py-1 rounded-pill border shadow-sm">
+            @if (isRefreshing)
+            {
+                <small class="text-primary fw-bold"><span class="spinner-border spinner-border-sm me-1"></span>Syncing...</small>
+            }
+            else
+            {
+                <small class="text-success fw-bold">● Online</small>
+            }
+        </div>
+    </div>
+
+    @* --- ERROR ALERT --- *@
+    @if (!string.IsNullOrEmpty(errorMessage))
+    {
+        <div class="alert alert-danger alert-dismissible fade show mb-4">
+            <i class="bi bi-exclamation-circle-fill me-2"></i> @errorMessage
+            <button type="button" class="btn-close" @onclick='() => errorMessage = ""'></button>
+        </div>
+    }
+
+    @* --- 🟢 SECTION 1: CURRENT ACTIVE JOBS (TODAY) --- *@
+    @* Displays rides that are currently "In Progress" or Scheduled for Today *@
+    @if (myActiveJobs.Any())
+    {
+        <h6 class="text-uppercase text-secondary fw-bold mb-3 ls-1 border-bottom pb-2">
+            <i class="bi bi-lightning-charge-fill text-warning me-2"></i>Tasks for Today
+        </h6>
+        @foreach (var job in myActiveJobs)
+        {
+            var badgeText = string.IsNullOrEmpty(job.GroupBookingId) ? "⚡ ON-DEMAND" : "📅 RECURRING (TODAY)";
+            var headerColor = string.IsNullOrEmpty(job.GroupBookingId) ? "bg-dark" : "bg-primary";
+
+            @* Uses the RenderJobCard helper defined at the bottom *@
+            @RenderJobCard(job, headerColor, badgeText)
+        }
+    }
+
+    @* --- 🔵 SECTION 2: TABS NAVIGATION --- *@
+    @* Switches between "New Requests" (Marketplace) and "Upcoming Schedule" (Recurring/Future) *@
+    <div class="card shadow-sm border-0 mt-5">
+        <div class="card-header bg-white border-bottom p-0">
+            <ul class="nav nav-tabs nav-justified border-0">
+                @* Tab 1 Toggle *@
+                <li class="nav-item">
+                    <button class="nav-link py-3 border-0 rounded-0 @(activeTab == "ondemand" ? "active fw-bold text-primary border-bottom border-primary border-3" : "text-muted")"
+                            @onclick='() => activeTab = "ondemand"'>
+                        📢 New Requests
+                        @if (onDemandRides.Count > 0)
+                        {
+                            <span class="badge bg-danger ms-2 rounded-pill">@onDemandRides.Count</span>
+                        }
+                    </button>
+                </li>
+                @* Tab 2 Toggle *@
+                <li class="nav-item">
+                    <button class="nav-link py-3 border-0 rounded-0 @(activeTab == "scheduled" ? "active fw-bold text-primary border-bottom border-primary border-3" : "text-muted")"
+                            @onclick='() => activeTab = "scheduled"'>
+                        📅 Upcoming Schedule
+                        @if (myScheduledRides.Count > 0)
+                        {
+                            <span class="badge bg-secondary ms-2 rounded-pill">@myScheduledRides.Count</span>
+                        }
+                    </button>
+                </li>
+            </ul>
+        </div>
+
+        <div class="card-body p-0 bg-light">
+
+            @* --- TAB CONTENT 1: ON-DEMAND MARKETPLACE --- *@
+            @if (activeTab == "ondemand")
+            {
+                @if (onDemandRides.Count == 0)
+                {
+                    <div class="text-center py-5">
+                        <div class="spinner-grow text-secondary mb-3" role="status"></div>
+                        <p class="text-muted mb-0">Scanning for @driverVehicleType passengers...</p>
+                    </div>
+                }
+                else
+                {
+                    <div class="list-group list-group-flush">
+                        @foreach (var ride in onDemandRides)
+                        {
+                            <div class="list-group-item p-4 border-bottom hover-bg-white">
+                                <div class="d-flex justify-content-between align-items-center mb-2">
+                                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-1 rounded-1">On-Demand</span>
+                                    <h4 class="text-success fw-bold mb-0">$@ride.Price.ToString("0.00")</h4>
+                                </div>
+                                <div class="row mb-3">
+                                    <div class="col-12 mb-2">
+                                        <small class="text-muted fw-bold" style="font-size: 0.7rem;">PICKUP</small>
+                                        <div class="text-truncate fw-bold text-dark">@ride.PickupLocation</div>
+                                    </div>
+                                    <div class="col-12">
+                                        <small class="text-muted fw-bold" style="font-size: 0.7rem;">DROPOFF</small>
+                                        <div class="text-truncate fw-bold text-dark">@ride.DropoffLocation</div>
+                                    </div>
+                                </div>
+                                <div class="mb-2">
+                                    <span class="badge @GetBadgeColor(ride.RequestedCarType) text-dark border">
+                                        Type: @ride.RequestedCarType
+                                    </span>
+                                </div>
+                                <button class="btn btn-outline-primary w-100 fw-bold py-2" @onclick="() => AcceptRide(ride.Id)">
+                                    Accept Ride
+                                </button>
+                            </div>
+                        }
+                    </div>
+                }
+            }
+
+            @* --- TAB CONTENT 2: FUTURE SCHEDULE --- *@
+            @if (activeTab == "scheduled")
+            {
+                @if (myScheduledRides.Count == 0)
+                {
+                    <div class="text-center py-5 text-muted">
+                        <i class="bi bi-calendar-check display-4 mb-3 d-block opacity-25"></i>
+                        <p>No upcoming scheduled rides.</p>
+                    </div>
+                }
+                else
+                {
+                    <div class="list-group list-group-flush">
+                        @foreach (var ride in myScheduledRides)
+                        {
+                            <div class="list-group-item p-4 border-bottom hover-bg-white">
+                                <div class="row align-items-center">
+                                    @* Date Column *@
+                                    <div class="col-auto">
+                                        <div class="bg-white border rounded p-2 text-center shadow-sm" style="min-width: 70px;">
+                                            <div class="small fw-bold text-danger text-uppercase">@ride.RequestTime.ToString("MMM")</div>
+                                            <div class="h4 mb-0 fw-bold text-dark">@ride.RequestTime.ToString("dd")</div>
+                                            <div class="small text-muted border-top mt-1 pt-1">@ride.RequestTime.ToString("hh:mm tt")</div>
+                                        </div>
+                                    </div>
+
+                                    @* Ride Details Column *@
+                                    <div class="col px-3">
+                                        <div class="mb-2 d-flex align-items-center flex-wrap gap-2">
+                                            <span class="badge bg-light text-dark border">Customer</span>
+                                            <span class="fw-bold text-dark">@ride.CustomerName</span>
+
+                                            @* 🟢 UPDATE: Added Phone Number Display Here *@
+                                            @if (!string.IsNullOrEmpty(ride.CustomerPhone) && ride.CustomerPhone != "N/A")
+                                            {
+                                                <span class="text-muted small ms-1">
+                                                    <i class="bi bi-telephone-fill me-1"></i> <a href="tel:@ride.CustomerPhone" class="text-decoration-none text-muted">@ride.CustomerPhone</a>
+                                                </span>
+                                            }
+                                        </div>
+                                        <div class="text-truncate small fw-bold text-dark mb-1">From: @ride.PickupLocation</div>
+                                        <div class="text-truncate small fw-bold text-dark">To: @ride.DropoffLocation</div>
+                                    </div>
+
+                                    @* Status Badge Column *@
+                                    <div class="col-auto">
+                                        <span class="badge bg-light text-secondary border px-3 py-2">Upcoming</span>
+                                    </div>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+            }
+        </div>
+    </div>
+</div>
+
+@* --- HELPER: REUSABLE JOB CARD (For Today's Tasks) --- *@
+@code {
+    private RenderFragment RenderJobCard(RideRequest job, string headerClass, string label) =>
+    @<div class="card border-0 shadow mb-4 overflow-hidden animate__animated animate__fadeInUp">
+    <div class="card-header @headerClass text-white p-3 d-flex justify-content-between align-items-center">
+        <span class="fw-bold ls-1 text-uppercase small">@label</span>
+        <span class="badge bg-white text-dark rounded-pill fw-bold px-3">@job.RequestTime.ToString("hh:mm tt")</span>
+    </div>
+    <div class="card-body p-0">
+        <div class="row g-0">
+            <div class="col-md-8 p-4">
+                <div class="mb-4">
+                    <div class="d-flex align-items-center mb-1">
+                        <div class="vr bg-success me-2" style="width: 3px; height: 14px;"></div>
+                        <label class="small text-muted fw-bold text-uppercase ls-1" style="font-size: 0.7rem;">Pickup</label>
+                    </div>
+                    <div class="fs-5 fw-bold text-dark ps-2">@job.PickupLocation</div>
+                </div>
+                <div class="mb-4">
+                    <div class="d-flex align-items-center mb-1">
+                        <div class="vr bg-danger me-2" style="width: 3px; height: 14px;"></div>
+                        <label class="small text-muted fw-bold text-uppercase ls-1" style="font-size: 0.7rem;">Dropoff</label>
+                    </div>
+                    <div class="fs-5 fw-bold text-dark ps-2">@job.DropoffLocation</div>
+                </div>
+                <div class="d-flex gap-2 ps-2">
+                    <span class="badge bg-light text-secondary border px-3 py-2">@job.RequestedCarType</span>
+                    <span class="badge bg-light text-secondary border px-3 py-2">ID: #@job.Id</span>
+                </div>
+            </div>
+            <div class="col-md-4 p-4 bg-light border-start d-flex flex-column justify-content-center text-center">
+                <label class="small text-muted fw-bold text-uppercase mb-1 ls-1">Total Fare</label>
+                <h1 class="text-success fw-bold display-5 mb-3">$@job.Price.ToString("0.00")</h1>
+
+                @if (job.Status == "Accepted" || job.Status == "Scheduled")
+                                {
+                <button class="btn btn-success btn-lg w-100 fw-bold py-3 shadow-sm hover-scale text-uppercase ls-1"
+                        @onclick="() => StartRide(job)">
+                    Start Ride
+                </button>
+                                }
+                                else if (job.Status == "In Progress")
+                                {
+                <button class="btn btn-dark btn-lg w-100 fw-bold py-3 shadow-sm hover-scale text-uppercase ls-1"
+                        @onclick="() => CompleteRide(job)">
+                    Complete Ride
+                </button>
+                                }
+            </div>
+        </div>
+    </div>
+</div>;
+}
+
+<style>
+    /* Styling for letter spacing and hover effects */
+    .ls-1 {
+        letter-spacing: 1px;
+    }
+
+    .hover-scale {
+        transition: transform 0.2s ease-in-out;
+    }
+
+        .hover-scale:hover {
+            transform: scale(1.02);
+        }
+
+    .hover-bg-white:hover {
+        background-color: #fff;
+    }
+</style>
+
+@code {
+    // --- DATA CONTAINERS ---
+    private List<RideRequest> onDemandRides = new();
+    private List<RideViewModel> myScheduledRides = new();
+    private List<RideRequest> myActiveJobs = new();
+
+    // --- STATE VARIABLES ---
+    private string? currentDriverId;
+    private string activeTab = "ondemand";
+    private string errorMessage = "";
+    private bool isRefreshing = false;
+    private System.Threading.Timer? refreshTimer;
+    private string driverVehicleType = "";
+
+    // --- VIEW MODEL ---
+    public class RideViewModel
+    {
+        public int Id { get; set; }
+        public DateTime RequestTime { get; set; }
+        public string PickupLocation { get; set; } = "";
+        public string DropoffLocation { get; set; } = "";
+        public decimal Price { get; set; }
+        public string CustomerName { get; set; } = "Unknown";
+        public string CustomerEmail { get; set; } = "";
+        public string CustomerPhone { get; set; } = ""; // 🟢 Phone property already exists here
+    }
+
+    // --- INITIALIZATION ---
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        currentDriverId = authState.User.FindFirst(c => c.Type == ClaimTypes.NameIdentifier)?.Value;
+
+        if (currentDriverId != null)
+        {
+            await LoadDriverInfo();
+            await LoadData();
+            // Auto-refresh every 5 seconds to catch new rides
+            refreshTimer = new System.Threading.Timer(async _ => { await InvokeAsync(LoadData); }, null, 5000, 5000);
+        }
+    }
+
+    // --- LOAD DRIVER INFO ---
+    // Determines if the driver has a Van, Standard, or Premium car
+    private async Task LoadDriverInfo()
+    {
+        using var context = DbFactory.CreateDbContext();
+        var driverDetails = await context.DriverDetails
+            .Include(d => d.Vehicle)
+            .FirstOrDefaultAsync(d => d.UserId == currentDriverId);
+
+        if (driverDetails != null && driverDetails.Vehicle != null)
+        {
+            if (driverDetails.Vehicle.Capacity >= 6)
+            {
+                driverVehicleType = "Van";
+            }
+            else
+            {
+                var type = await context.VehicleType.FindAsync(driverDetails.Vehicle.VehicleTypeId);
+                driverVehicleType = type?.Class ?? "Standard";
+            }
+        }
+        else
+        {
+            var user = await context.Users.FindAsync(currentDriverId);
+            driverVehicleType = user?.VehicleType ?? "Standard";
+        }
+    }
+
+    // --- LOAD DASHBOARD DATA ---
+    private async Task LoadData()
+    {
+        if (currentDriverId == null) return;
+        isRefreshing = true;
+        StateHasChanged();
+
+        try
+        {
+            using var context = DbFactory.CreateDbContext();
+
+            // 1. ACTIVE JOBS (TODAY): Rides currently happening or scheduled for today
+            myActiveJobs = await context.RideRequests
+                .AsNoTracking()
+                .Where(r => r.DriverId == currentDriverId
+                          && (
+                              r.Status == "In Progress" ||
+                              ((r.Status == "Accepted" || r.Status == "Scheduled") && r.RequestTime < DateTime.Today.AddDays(1))
+                          ))
+                .OrderBy(r => r.RequestTime)
+                .ToListAsync();
+
+            // 2. FUTURE SCHEDULE: Rides assigned to this driver for future dates
+            myScheduledRides = await (from r in context.RideRequests
+                                      join u in context.Users on r.CustomerId equals u.Id
+                                      where r.DriverId == currentDriverId
+                                       && (r.Status == "Scheduled" || r.Status == "Accepted")
+                                       && r.RequestTime > DateTime.Now // Only future
+                                      orderby r.RequestTime
+                                      select new RideViewModel
+                                      {
+                                          Id = r.Id,
+                                          RequestTime = r.RequestTime,
+                                          PickupLocation = r.PickupLocation,
+                                          DropoffLocation = r.DropoffLocation,
+                                          Price = r.Price,
+                                          CustomerName = (u.FirstName + " " + u.LastName).Trim(),
+                                          CustomerEmail = u.Email ?? "",
+                                          CustomerPhone = u.PhoneNumber ?? "N/A" // 🟢 Data is fetched here
+                                      }).ToListAsync();
+
+            // 3. ON-DEMAND POOL: Available rides with no driver assigned
+            var allPending = await context.RideRequests
+                .AsNoTracking()
+                .Where(r => r.Status == "Pending" && r.DriverId == null)
+                .OrderByDescending(r => r.RequestTime)
+                .ToListAsync();
+
+            // Filter pending rides to only match the driver's vehicle type
+            onDemandRides = allPending.Where(r => IsVehicleCompatible(r)).ToList();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error: {ex.Message}");
+        }
+        finally
+        {
+            isRefreshing = false;
+            StateHasChanged();
+        }
+    }
+
+    // Checks if ride request type matches driver vehicle
+    private bool IsVehicleCompatible(RideRequest ride)
+    {
+        return string.Equals(ride.RequestedCarType, driverVehicleType, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // Logic to claim a ride from the marketplace
+    private async Task AcceptRide(int rideId)
+    {
+        using var context = DbFactory.CreateDbContext();
+        var ride = await context.RideRequests.FindAsync(rideId);
+
+        // Optimistic concurrency check: Ensure status is still Pending
+        if (ride != null && ride.Status == "Pending" && IsVehicleCompatible(ride))
+        {
+            ride.DriverId = currentDriverId;
+            ride.Status = "Accepted";
+            ride.RequestTime = DateTime.Now; // Move to active jobs immediately
+            await context.SaveChangesAsync();
+            await LoadData();
+        }
+        else
+        {
+            errorMessage = "Ride unavailable or incompatible.";
+        }
+    }
+
+    // Driver starts the trip
+    private async Task StartRide(RideRequest job)
+    {
+        using var context = DbFactory.CreateDbContext();
+        var ride = await context.RideRequests.FindAsync(job.Id);
+        if (ride != null)
+        {
+            ride.Status = "In Progress";
+            await context.SaveChangesAsync();
+            await LoadData();
+        }
+    }
+
+    // Driver finishes the trip
+    private async Task CompleteRide(RideRequest job)
+    {
+        using var context = DbFactory.CreateDbContext();
+        var ride = await context.RideRequests.FindAsync(job.Id);
+        if (ride != null)
+        {
+            ride.Status = "Completed";
+            await context.SaveChangesAsync();
+            await LoadData();
+        }
+    }
+
+    // Helper for vehicle badge colors
+    private string GetBadgeColor(string type) => type switch
+    {
+        "Standard" => "bg-light",
+        "Premium" => "bg-warning-subtle",
+        "Van" => "bg-info-subtle",
+        _ => "bg-light"
+    };
+
+    public void Dispose() { refreshTimer?.Dispose(); }
+}

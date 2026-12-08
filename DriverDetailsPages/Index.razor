@@ -1,0 +1,43 @@
+﻿@page "/driverdetails"
+@using Microsoft.EntityFrameworkCore
+@using Microsoft.AspNetCore.Components.QuickGrid
+@using RideNow.Domain
+@using RideNow.Data
+@implements IAsyncDisposable
+@inject IDbContextFactory<RideNow.Data.RideNowContext> DbFactory
+
+<PageTitle>Index</PageTitle>
+
+<h1>Index</h1>
+
+<p>
+    <a href="driverdetails/create">Create New</a>
+</p>
+
+<QuickGrid Class="table" Items="context.DriverDetails">
+    <PropertyColumn Property="driverdetails => driverdetails.LicenseNumber" />
+    <PropertyColumn Property="driverdetails => driverdetails.DriverStatus" />
+    <PropertyColumn Property="driverdetails => driverdetails.UserId" />
+    <PropertyColumn Property="driverdetails => driverdetails.VehicleId" />
+    <PropertyColumn Property="driverdetails => driverdetails.DateCreated" />
+    <PropertyColumn Property="driverdetails => driverdetails.DateUpdated" />
+    <PropertyColumn Property="driverdetails => driverdetails.CreatedBy" />
+    <PropertyColumn Property="driverdetails => driverdetails.UpdatedBy" />
+
+    <TemplateColumn Context="driverdetails">
+        <a href="@($"driverdetails/edit?id={driverdetails.Id}")">Edit</a> |
+        <a href="@($"driverdetails/details?id={driverdetails.Id}")">Details</a> |
+        <a href="@($"driverdetails/delete?id={driverdetails.Id}")">Delete</a>
+    </TemplateColumn>
+</QuickGrid>
+
+@code {
+    private RideNowContext context = default!;
+
+    protected override void OnInitialized()
+    {
+        context = DbFactory.CreateDbContext();
+    }
+
+    public async ValueTask DisposeAsync() => await context.DisposeAsync();
+}

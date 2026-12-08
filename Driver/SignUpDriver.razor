@@ -1,0 +1,224 @@
+﻿@page "/signup-driver"
+@rendermode InteractiveServer
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.AspNetCore.WebUtilities
+@using RideNow.Domain
+@using RideNow.Data
+@using System.ComponentModel.DataAnnotations
+@using System.Text
+
+@* --- DEPENDENCY INJECTION --- *@
+@* Injects the specific database context for accessing custom tables like DriverDetails *@
+@inject RideNowContext _context
+
+@* Injects Identity managers for handling User Accounts, Logins, Roles, and Navigation *@
+@inject UserManager<RideNow.Domain.RideNowUser> UserManager
+@inject SignInManager<RideNow.Domain.RideNowUser> SignInManager
+@inject NavigationManager NavigationManager
+@inject RoleManager<IdentityRole> RoleManager
+
+<link href="css/SignUp.css" rel="stylesheet" />
+
+<div class="signup-container">
+    @* --- HEADER SECTION --- *@
+    @* Displays branding and navigation links to Home or Login *@
+    <header class="signup-navbar">
+        <div class="logo">RideNow.com</div>
+        <nav>
+            <a href="#">About us</a>
+            <a href="/login">Login</a>
+        </nav>
+        <h2>Registration</h2>
+    </header>
+
+    @* --- REGISTRATION FORM --- *@
+    <div class="signup-form">
+        @* --- ERROR DISPLAY --- *@
+        @* Conditionally renders an alert box if the backend returns a validation error *@
+        @if (!string.IsNullOrEmpty(errorMessage))
+        {
+            <div class="alert alert-danger">@errorMessage</div>
+        }
+
+        @* --- USER IDENTITY INPUTS --- *@
+        @* Binds input fields to C# variables for Name, Email, and Password *@
+        <input @bind="firstName" type="text" placeholder="First Name" />
+        <input @bind="lastName" type="text" placeholder="Last Name" />
+        <input @bind="email" type="email" placeholder="Email" />
+        <input @bind="password" type="password" placeholder="Password" />
+        <input @bind="confirmPassword" type="password" placeholder="Confirm Password" />
+
+        @* --- DRIVER LICENSE INPUT SECTION --- *@
+        <label class="form-label mt-2 text-muted small" style="text-align:left; display:block;">Driving License No.</label>
+        <div class="input-group mb-3">
+            @* 1. License Prefix (S, T, F, etc.) *@
+            <select @bind="licensePrefix" class="form-select" style="max-width: 70px; background-color: #f8f9fa;">
+                <option value="S">S</option>
+                <option value="T">T</option>
+                <option value="F">F</option>
+                <option value="G">G</option>
+                <option value="M">M</option>
+            </select>
+
+            @* 2. License Body (7 Digits) *@
+            <input @bind="licenseDigits"
+                   type="text"
+                   class="form-control text-center"
+                   placeholder="1234567"
+                   maxlength="7"
+                   pattern="\d*" />
+
+            @* 3. License Suffix (Checksum Letter) *@
+            <input @bind="licenseSuffix"
+                   type="text"
+                   class="form-control text-center"
+                   style="max-width: 60px;"
+                   placeholder="A"
+                   maxlength="1" />
+        </div>
+
+        @* --- SUBMIT BUTTON --- *@
+        @* Triggers the HandleDriverSignup method *@
+        <button @onclick="HandleDriverSignup" type="button" class="primary-btn">Register</button>
+
+        @* --- SOCIAL LOGIN OPTIONS (Placeholders) --- *@
+        <div class="divider">OR</div>
+
+        <button type="button" class="google-btn">
+            <img src="/images/GOOGLE.png" alt="Google" width="24" height="24" />
+            Register with Google
+        </button>
+        <button type="button" class="facebook-btn">
+            <img src="/images/facebooklogo.png" alt="Facebook" width="34" height="24" />
+            Register with Facebook
+        </button>
+
+        @* --- FOOTER LINKS --- *@
+        <p class="login-link">
+            Already have an account? <a href="/login">Log in</a>
+        </p>
+        <p class="terms">
+            By registering you agree to RideNow's
+            <a href="#">Terms of Service</a> and
+            <a href="#">Privacy Policy</a>
+        </p>
+    </div>
+</div>
+
+@code {
+    // --- STATE VARIABLES ---
+    private string? errorMessage;
+    private string firstName = "";
+    private string lastName = "";
+    private string email = "";
+    private string password = "";
+    private string confirmPassword = "";
+
+    // License components (split for better UI handling)
+    private string licensePrefix = "S";
+    private string licenseDigits = "";
+    private string licenseSuffix = "";
+
+    // --- MAIN REGISTRATION LOGIC ---
+    private async Task HandleDriverSignup()
+    {
+        errorMessage = null;
+
+        // 1. FORM VALIDATION
+        // Checks if required fields are empty
+        if (string.IsNullOrEmpty(firstName) || string.IsNullOrEmpty(lastName) ||
+            string.IsNullOrEmpty(email) || string.IsNullOrEmpty(password))
+        {
+            errorMessage = "All fields are required.";
+            return;
+        }
+
+        // Checks if password matches confirmation
+        if (password != confirmPassword)
+        {
+            errorMessage = "Passwords do not match.";
+            return;
+        }
+
+        // 2. LICENSE VALIDATION
+        // Sanitizes input to remove whitespace
+        licenseDigits = licenseDigits?.Trim() ?? "";
+        licenseSuffix = licenseSuffix?.Trim().ToUpper() ?? "";
+
+        // Validates strict length and numeric requirement for the middle part
+        if (licenseDigits.Length != 7 || !licenseDigits.All(char.IsDigit))
+        {
+            errorMessage = "License must have exactly 7 digits.";
+            return;
+        }
+        // Validates that the suffix is a letter
+        if (string.IsNullOrEmpty(licenseSuffix) || !char.IsLetter(licenseSuffix[0]))
+        {
+            errorMessage = "License must end with a valid letter.";
+            return;
+        }
+
+        // 3. CREATE IDENTITY USER OBJECT
+        // Sets up the base user data for the AspNetUsers table
+        var user = new RideNow.Domain.RideNowUser
+        {
+            UserName = email,
+            Email = email,
+            FirstName = firstName,
+            LastName = lastName,
+            DateCreated = DateTime.Now,
+            Role = "Driver" // Explicitly sets the property for the User table
+        };
+
+        // 4. PERSIST IDENTITY USER
+        // Attempts to create the user in the database with password hashing
+        var result = await UserManager.CreateAsync(user, password);
+
+        if (result.Succeeded)
+        {
+            // 5. ROLE ASSIGNMENT
+            // Ensures the "Driver" role exists in AspNetRoles, then assigns it to the user
+            if (!await RoleManager.RoleExistsAsync("Driver"))
+            {
+                await RoleManager.CreateAsync(new IdentityRole("Driver"));
+            }
+            await UserManager.AddToRoleAsync(user, "Driver");
+
+            // ============================================================
+            // 6. CREATE EXTENDED DRIVER PROFILE
+            // ============================================================
+            try
+            {
+                // Creates a record in the custom 'DriverDetails' table
+                var newDriverDetail = new DriverDetails
+                {
+                    UserId = user.Id, // CRITICAL: Foreign Key linking Identity User to Driver Data
+                    DriverStatus = "Pending", // Default status requires Admin approval
+                    // Combines the 3 UI inputs into a single string for storage
+                    LicenseNumber = $"{licensePrefix}{licenseDigits}{licenseSuffix}",
+                    VehicleId = null // Vehicle is assigned later
+                };
+
+                _context.DriverDetails.Add(newDriverDetail);
+                await _context.SaveChangesAsync();
+            }
+            catch (Exception ex)
+            {
+                // Error Handling: If DriverDetails fails, we inform the user
+                // Note: In a production app, you might want to delete the Identity User here to prevent orphan accounts
+                errorMessage = "Account created, but failed to save driver details: " + ex.Message;
+                return;
+            }
+            // ============================================================
+
+            // 7. SUCCESS REDIRECT
+            // Navigates the user to the login page (force load ensures auth state clears)
+            NavigationManager.NavigateTo("/login", forceLoad: true);
+        }
+        else
+        {
+            // Handles Identity errors (e.g., Duplicate Email, Weak Password)
+            errorMessage = string.Join(", ", result.Errors.Select(e => e.Description));
+        }
+    }
+}

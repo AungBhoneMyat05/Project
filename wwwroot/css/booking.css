@@ -1,0 +1,1383 @@
+﻿/* Modern Booking Interface Styles */
+
+:root {
+    --primary-color: #6366f1;
+    --primary-dark: #4f46e5;
+    --secondary-color: #8b5cf6;
+    --success-color: #10b981;
+    --light-bg: #f8fafc;
+    --border-color: #e2e8f0;
+    --text-primary: #1e293b;
+    --text-secondary: #64748b;
+}
+
+body {
+    background-color: #f1f5f9;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
+.booking-page {
+    min-height: 100vh;
+    padding: 0;
+}
+
+/* Header */
+.booking-header {
+    background: white;
+    padding: 1rem 0;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+
+.back-button {
+    background: #f1f5f9;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    padding: 0.75rem 1.5rem;
+    color: var(--text-primary);
+    font-weight: 500;
+    transition: all 0.2s ease;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    text-decoration: none;
+}
+
+    .back-button:hover {
+        background: #e2e8f0;
+        transform: translateX(-2px);
+    }
+
+.brand-name {
+    font-size: 1.75rem;
+    font-weight: 700;
+    color: var(--primary-color);
+    margin: 0;
+}
+
+/* Main Content */
+.booking-content {
+    padding: 2rem 0;
+}
+
+.destination-card {
+    background: white;
+    border-radius: 16px;
+    padding: 2rem;
+    box-shadow: 0 4px 6px rgba(0, 0, 0, 0.07);
+    margin-bottom: 1.5rem;
+}
+
+.section-title {
+    font-size: 1.125rem;
+    font-weight: 600;
+    color: var(--text-primary);
+    margin-bottom: 1.25rem;
+}
+
+/* Location Inputs */
+.location-input-group {
+    position: relative;
+    margin-bottom: 1rem;
+}
+
+.location-input {
+    width: 100%;
+    padding: 1rem 1rem 1rem 3rem;
+    border: 2px solid var(--border-color);
+    border-radius: 12px;
+    font-size: 1rem;
+    transition: all 0.3s ease;
+    background: var(--light-bg);
+}
+
+    .location-input:focus {
+        outline: none;
+        border-color: var(--primary-color);
+        background: white;
+        box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.1);
+    }
+
+    .location-input::placeholder {
+        color: #94a3b8;
+    }
+
+.location-icon {
+    position: absolute;
+    left: 1rem;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 1.25rem;
+    color: var(--text-secondary);
+}
+
+/* Quick Shortcuts */
+.shortcuts-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 0.75rem;
+    margin-bottom: 1.5rem;
+}
+
+.shortcut-btn {
+    background: white;
+    border: 2px solid var(--border-color);
+    border-radius: 12px;
+    padding: 1rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.5rem;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    font-weight: 500;
+    color: var(--text-primary);
+}
+
+    .shortcut-btn:hover {
+        border-color: var(--primary-color);
+        background: #f0f4ff;
+        transform: translateY(-2px);
+    }
+
+    .shortcut-btn.active {
+        border-color: var(--primary-color);
+        background: var(--primary-color);
+        color: white;
+    }
+
+.shortcut-icon {
+    font-size: 1.5rem;
+}
+
+.add-destination-btn {
+    background: var(--light-bg);
+    border: 2px dashed var(--border-color);
+    border-radius: 12px;
+    padding: 1rem;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    color: var(--text-secondary);
+    font-weight: 500;
+}
+
+    .add-destination-btn:hover {
+        border-color: var(--primary-color);
+        color: var(--primary-color);
+        background: #f0f4ff;
+    }
+
+/* Autocomplete Dropdown */
+.autocomplete-dropdown {
+    position: absolute;
+    top: calc(100% + 0.5rem);
+    left: 0;
+    right: 0;
+    z-index: 1000;
+    background: white;
+    border-radius: 12px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.15);
+    max-height: 300px;
+    overflow-y: auto;
+    border: 1px solid var(--border-color);
+}
+
+.autocomplete-item {
+    padding: 1rem 1.25rem;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    border-bottom: 1px solid #f1f5f9;
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+}
+
+    .autocomplete-item:last-child {
+        border-bottom: none;
+    }
+
+    .autocomplete-item:hover {
+        background: var(--light-bg);
+    }
+
+.autocomplete-item-icon {
+    font-size: 1.25rem;
+    color: var(--text-secondary);
+    margin-top: 0.125rem;
+}
+
+.autocomplete-item-text {
+    flex: 1;
+    color: var(--text-primary);
+}
+
+/* Recent/Saved Destinations */
+.destination-history {
+    background: white;
+    border-radius: 16px;
+    padding: 2rem;
+    box-shadow: 0 4px 6px rgba(0, 0, 0, 0.07);
+    margin-bottom: 1.5rem;
+}
+
+.history-item {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    padding: 0.75rem;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    margin-bottom: 0.5rem;
+}
+
+    .history-item:hover {
+        background: var(--light-bg);
+    }
+
+.history-icon {
+    width: 40px;
+    height: 40px;
+    background: var(--light-bg);
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.25rem;
+}
+
+.history-text {
+    flex: 1;
+}
+
+.history-title {
+    font-weight: 600;
+    color: var(--text-primary);
+    margin-bottom: 0.125rem;
+}
+
+.history-subtitle {
+    font-size: 0.875rem;
+    color: var(--text-secondary);
+}
+
+/* Continue Button */
+.continue-button {
+    background: linear-gradient(135deg, var(--primary-color) 0%, var(--secondary-color) 100%);
+    color: white;
+    border: none;
+    border-radius: 12px;
+    padding: 1.25rem 2rem;
+    font-size: 1.125rem;
+    font-weight: 600;
+    width: 100%;
+    cursor: pointer;
+    transition: all 0.3s ease;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.75rem;
+    box-shadow: 0 4px 15px rgba(99, 102, 241, 0.4);
+}
+
+    .continue-button:hover:not(:disabled) {
+        transform: translateY(-2px);
+        box-shadow: 0 6px 20px rgba(99, 102, 241, 0.5);
+    }
+
+    .continue-button:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+    }
+
+/* Responsive */
+@media (max-width: 768px) {
+    .shortcuts-grid {
+        grid-template-columns: repeat(3, 1fr);
+    }
+
+    .booking-content {
+        padding: 1rem 0;
+    }
+
+    .destination-card, .destination-history {
+        padding: 1.5rem;
+    }
+}
+/* ============================================
+   VEHICLE SELECTION PAGE STYLES
+   ============================================ */
+
+.vehicle-selection-page {
+    min-height: 100vh;
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+}
+
+.route-summary-card {
+    background: white;
+    border-radius: 16px;
+    padding: 1.5rem;
+    box-shadow: 0 4px 6px rgba(0, 0, 0, 0.07);
+    margin-bottom: 2rem;
+}
+
+.route-locations {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    margin-bottom: 1rem;
+}
+
+.route-point {
+    flex: 1;
+}
+
+.route-label {
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+    text-transform: uppercase;
+    font-weight: 600;
+    margin-bottom: 0.25rem;
+    letter-spacing: 0.5px;
+}
+
+.route-address {
+    font-size: 0.95rem;
+    color: var(--text-primary);
+    font-weight: 500;
+}
+
+.route-arrow {
+    font-size: 1.5rem;
+    color: var(--primary-color);
+}
+
+.route-details {
+    display: flex;
+    gap: 1.5rem;
+    padding-top: 1rem;
+    border-top: 1px solid #f1f5f9;
+}
+
+.route-detail-item {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--text-secondary);
+    font-size: 0.875rem;
+}
+
+.route-detail-icon {
+    font-size: 1rem;
+}
+
+/* Vehicle Cards */
+.vehicles-section {
+    margin-bottom: 2rem;
+}
+
+.vehicles-title {
+    color: white;
+    font-size: 1.5rem;
+    font-weight: 700;
+    margin-bottom: 1.5rem;
+    text-align: center;
+}
+
+.vehicles-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 1.5rem;
+    margin-bottom: 2rem;
+}
+
+.vehicle-card {
+    background: white;
+    border-radius: 16px;
+    padding: 2rem;
+    box-shadow: 0 4px 6px rgba(0, 0, 0, 0.07);
+    cursor: pointer;
+    transition: all 0.3s ease;
+    border: 3px solid transparent;
+    position: relative;
+    overflow: hidden;
+}
+
+    .vehicle-card:hover {
+        transform: translateY(-5px);
+        box-shadow: 0 10px 25px rgba(0, 0, 0, 0.15);
+    }
+
+    .vehicle-card.selected {
+        border-color: var(--primary-color);
+        background: linear-gradient(135deg, #f0f4ff 0%, #e0e7ff 100%);
+    }
+
+        .vehicle-card.selected::before {
+            content: "✓";
+            position: absolute;
+            top: 1rem;
+            right: 1rem;
+            width: 32px;
+            height: 32px;
+            background: var(--primary-color);
+            color: white;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            font-size: 1.125rem;
+        }
+
+.vehicle-icon {
+    font-size: 3rem;
+    margin-bottom: 1rem;
+    text-align: center;
+}
+
+.vehicle-name {
+    font-size: 1.5rem;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 0.5rem;
+    text-align: center;
+}
+
+.vehicle-description {
+    color: var(--text-secondary);
+    font-size: 0.875rem;
+    text-align: center;
+    margin-bottom: 1.5rem;
+}
+
+.vehicle-features {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin-bottom: 1.5rem;
+}
+
+.vehicle-feature {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--text-secondary);
+    font-size: 0.875rem;
+}
+
+.vehicle-feature-icon {
+    color: var(--primary-color);
+}
+
+.vehicle-pricing {
+    padding-top: 1.5rem;
+    border-top: 2px solid #f1f5f9;
+    text-align: center;
+}
+
+.vehicle-price-label {
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+    text-transform: uppercase;
+    font-weight: 600;
+    margin-bottom: 0.25rem;
+}
+
+.vehicle-price {
+    font-size: 2.5rem;
+    font-weight: 800;
+    color: var(--primary-color);
+    line-height: 1;
+}
+
+.vehicle-price-details {
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+    margin-top: 0.5rem;
+}
+
+/* Loading State */
+.calculating-state {
+    text-align: center;
+    padding: 3rem 1rem;
+}
+
+.calculating-spinner {
+    width: 3rem;
+    height: 3rem;
+    border: 4px solid rgba(255, 255, 255, 0.3);
+    border-top-color: white;
+    border-radius: 50%;
+    animation: spin 1s linear infinite;
+    margin: 0 auto 1.5rem;
+}
+
+@keyframes spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+.calculating-text {
+    color: white;
+    font-size: 1.25rem;
+    font-weight: 600;
+}
+
+/* Confirm Booking Button */
+.confirm-booking-section {
+    position: sticky;
+    bottom: 0;
+    background: white;
+    padding: 1.5rem;
+    box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.1);
+    border-radius: 16px 16px 0 0;
+}
+
+.confirm-booking-button {
+    background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+    /* Additional CSS for Shortcut Editing and Refresh Features */
+    /* Shortcut Editor Styles */
+    .shortcut-editor {
+        background: #f8f9fa;
+        padding: 15px;
+        border-radius: 8px;
+        border: 1px solid #dee2e6;
+        margin-bottom: 15px;
+    }
+
+        .shortcut-editor label {
+            margin-bottom: 8px;
+            color: #495057;
+            font-weight: 500;
+            display: block;
+        }
+
+        .shortcut-editor .input-group {
+            margin-bottom: 10px;
+        }
+
+        .shortcut-editor .form-control {
+            border-radius: 6px;
+            border: 1px solid #ced4da;
+            padding: 10px 12px;
+        }
+
+            .shortcut-editor .form-control:focus {
+                border-color: #80bdff;
+                box-shadow: 0 0 0 0.2rem rgba(0, 123, 255, 0.25);
+            }
+    /* Edit Indicator on Shortcut Buttons */
+    .edit-indicator {
+        position: absolute;
+        top: 5px;
+        right: 5px;
+        font-size: 12px;
+        opacity: 0.7;
+    }
+
+    .shortcut-btn {
+        position: relative;
+        transition: all 0.3s ease;
+    }
+
+        .shortcut-btn:hover .edit-indicator {
+            opacity: 1;
+        }
+    /* Refresh Button Styles */
+    .btn-link {
+        text-decoration: none;
+        color: #0d6efd;
+        padding: 5px 10px;
+        border: none;
+        background: transparent;
+        cursor: pointer;
+        font-size: 14px;
+        transition: all 0.2s ease;
+    }
+
+        .btn-link:hover:not(:disabled) {
+            text-decoration: underline;
+            color: #0a58ca;
+        }
+
+        .btn-link:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+    /* Save Button Styles */
+    .btn-primary {
+        background-color: #0d6efd;
+        border-color: #0d6efd;
+        color: white;
+        padding: 12px 20px;
+        border-radius: 8px;
+        font-weight: 500;
+        transition: all 0.3s ease;
+        border: none;
+        cursor: pointer;
+    }
+
+        .btn-primary:hover:not(:disabled) {
+            background-color: #0b5ed7;
+            border-color: #0a58ca;
+            transform: translateY(-1px);
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.15);
+        }
+
+        .btn-primary:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+    /* Success Message */
+    .alert-success {
+        background-color: #d1e7dd;
+        border-color: #badbcc;
+        color: #0f5132;
+        padding: 12px 16px;
+        border-radius: 8px;
+        border: 1px solid transparent;
+    }
+    /* Section Title Improvements */
+    .section-title {
+        font-size: 18px;
+        font-weight: 600;
+        color: #212529;
+        margin-bottom: 16px;
+    }
+    /* Flex utilities for header */
+    .d-flex {
+        display: flex;
+    }
+
+    .justify-content-between {
+        justify-content: space-between;
+    }
+
+    .align-items-center {
+        align-items: center;
+    }
+
+    .mb-0 {
+        margin-bottom: 0 !important;
+    }
+
+    .mb-3 {
+        margin-bottom: 1rem;
+    }
+
+    .mt-3 {
+        margin-top: 1rem;
+    }
+
+    .mt-2 {
+        margin-top: 0.5rem;
+    }
+
+    .w-100 {
+        width: 100%;
+    }
+    /* Loading State Animation */
+    @keyframes spin {
+        from {
+            transform: rotate(0deg);
+        }
+
+        to {
+            transform: rotate(360deg);
+        }
+    }
+
+    .btn-link:disabled span {
+        display: inline-block;
+        animation: spin 1s linear infinite;
+    }
+    /* Responsive adjustments */
+    @media (max-width: 768px) {
+        .shortcut-editor {
+            padding: 12px;
+        }
+
+        .section-title {
+            font-size: 16px;
+        }
+
+        .btn-link {
+            font-size: 12px;
+            padding: 3px 8px;
+        }
+    }
+    /* Updated CSS for Shortcut Editor with Autocomplete */
+    /* Shortcut Editor Styles */
+    .shortcut-editor {
+        background: #f8f9fa;
+        padding: 15px;
+        border-radius: 8px;
+        border: 1px solid #dee2e6;
+        margin-bottom: 15px;
+        position: relative; /* Important for autocomplete positioning */
+    }
+
+        .shortcut-editor label {
+            margin-bottom: 8px;
+            color: #495057;
+            font-weight: 500;
+            display: block;
+        }
+
+        .shortcut-editor .location-input-group {
+            position: relative; /* Important for autocomplete positioning */
+            width: 100%;
+        }
+
+        .shortcut-editor .location-input {
+            width: 100%;
+            padding: 12px 15px;
+            border: 1px solid #ced4da;
+            border-radius: 8px;
+            font-size: 15px;
+            transition: all 0.3s ease;
+        }
+
+            .shortcut-editor .location-input:focus {
+                outline: none;
+                border-color: #80bdff;
+                box-shadow: 0 0 0 0.2rem rgba(0, 123, 255, 0.25);
+            }
+        /* Autocomplete dropdown inside shortcut editor */
+        .shortcut-editor .autocomplete-dropdown {
+            position: absolute;
+            top: 100%;
+            left: 0;
+            right: 0;
+            background: white;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            margin-top: 5px;
+            max-height: 250px;
+            overflow-y: auto;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+            z-index: 1000;
+        }
+
+        .shortcut-editor .autocomplete-item {
+            padding: 12px 15px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            transition: background-color 0.2s ease;
+        }
+
+            .shortcut-editor .autocomplete-item:hover {
+                background-color: #f0f0f0;
+            }
+
+        .shortcut-editor .autocomplete-item-icon {
+            font-size: 16px;
+            flex-shrink: 0;
+        }
+
+        .shortcut-editor .autocomplete-item-text {
+            flex: 1;
+            font-size: 14px;
+            color: #333;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+    /* Edit Indicator on Shortcut Buttons */
+    .edit-indicator {
+        position: absolute;
+        top: 5px;
+        right: 5px;
+        font-size: 12px;
+        opacity: 0.7;
+    }
+
+    .shortcut-btn {
+        position: relative;
+        transition: all 0.3s ease;
+    }
+
+        .shortcut-btn:hover .edit-indicator {
+            opacity: 1;
+        }
+    /* Refresh Button Styles */
+    .btn-link {
+        text-decoration: none;
+        color: #0d6efd;
+        padding: 5px 10px;
+        border: none;
+        background: transparent;
+        cursor: pointer;
+        font-size: 14px;
+        transition: all 0.2s ease;
+    }
+
+        .btn-link:hover:not(:disabled) {
+            text-decoration: underline;
+            color: #0a58ca;
+        }
+
+        .btn-link:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+    /* Save Button Styles */
+    .btn-primary {
+        background-color: #0d6efd;
+        border-color: #0d6efd;
+        color: white;
+        padding: 12px 20px;
+        border-radius: 8px;
+        font-weight: 500;
+        transition: all 0.3s ease;
+        border: none;
+        cursor: pointer;
+    }
+
+        .btn-primary:hover:not(:disabled) {
+            background-color: #0b5ed7;
+            border-color: #0a58ca;
+            transform: translateY(-1px);
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.15);
+        }
+
+        .btn-primary:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+    /* Success Message */
+    .alert-success {
+        background-color: #d1e7dd;
+        border-color: #badbcc;
+        color: #0f5132;
+        padding: 12px 16px;
+        border-radius: 8px;
+        border: 1px solid transparent;
+        animation: slideIn 0.3s ease;
+    }
+    /* Info Message for Debug */
+    .alert-info {
+        background-color: #cff4fc;
+        border-color: #b6effb;
+        color: #055160;
+        padding: 12px 16px;
+        border-radius: 8px;
+        border: 1px solid transparent;
+    }
+    /* Empty State for No Recent Destinations */
+    .text-muted {
+        color: #6c757d;
+    }
+
+    .text-center {
+        text-align: center;
+    }
+
+    .py-4 {
+        padding-top: 1.5rem;
+        padding-bottom: 1.5rem;
+    }
+    /* Section Title Improvements */
+    .section-title {
+        font-size: 18px;
+        font-weight: 600;
+        color: #212529;
+        margin-bottom: 16px;
+    }
+    /* Flex utilities for header */
+    .d-flex {
+        display: flex;
+    }
+
+    .justify-content-between {
+        justify-content: space-between;
+    }
+
+    .align-items-center {
+        align-items: center;
+    }
+
+    .mb-0 {
+        margin-bottom: 0 !important;
+    }
+
+    .mb-3 {
+        margin-bottom: 1rem;
+    }
+
+    .mt-3 {
+        margin-top: 1rem;
+    }
+
+    .mt-2 {
+        margin-top: 0.5rem;
+    }
+
+    .w-100 {
+        width: 100%;
+    }
+
+    .small {
+        font-size: 0.875rem;
+    }
+    /* Loading State Animation */
+    @keyframes spin {
+        from {
+            transform: rotate(0deg);
+        }
+
+        to {
+            transform: rotate(360deg);
+        }
+    }
+
+    @keyframes slideIn {
+        from {
+            opacity: 0;
+            transform: translateY(-10px);
+        }
+
+        to {
+            opacity: 1;
+            transform: translateY(0);
+        }
+    }
+
+    .btn-link:disabled span {
+        display: inline-block;
+        animation: spin 1s linear infinite;
+    }
+    /* Improve autocomplete scrollbar */
+    .autocomplete-dropdown::-webkit-scrollbar {
+        width: 8px;
+    }
+
+    .autocomplete-dropdown::-webkit-scrollbar-track {
+        background: #f1f1f1;
+        border-radius: 4px;
+    }
+
+    .autocomplete-dropdown::-webkit-scrollbar-thumb {
+        background: #888;
+        border-radius: 4px;
+    }
+
+        .autocomplete-dropdown::-webkit-scrollbar-thumb:hover {
+            background: #555;
+        }
+    /* Ensure shortcut editor inputs don't overflow */
+    .shortcut-editor .input-group {
+        margin-bottom: 0;
+    }
+    /* Responsive adjustments */
+    @media (max-width: 768px) {
+        .shortcut-editor {
+            padding: 12px;
+        }
+
+        .section-title {
+            font-size: 16px;
+        }
+
+        .btn-link {
+            font-size: 12px;
+            padding: 3px 8px;
+        }
+
+        .autocomplete-dropdown {
+            max-height: 200px;
+        }
+
+        .shortcut-editor .location-input {
+            padding: 10px 12px;
+            font-size: 14px;
+        }
+    }
+    /* Better focus states */
+    .location-input:focus {
+        outline: none;
+        border-color: #4a90e2;
+        box-shadow: 0 0 0 3px rgba(74, 144, 226, 0.1);
+    }
+    /* Improve button states */
+    .btn-primary:active:not(:disabled) {
+        transform: translateY(0);
+        box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+    }
+    /* Make sure autocomplete is above other elements */
+    .location-input-group {
+        z-index: auto;
+    }
+
+    .autocomplete-dropdown {
+        z-index: 1050; /* Higher than most other elements */
+    }
+    /* ====================================
+   CRITICAL CSS FIX - Autocomplete Visibility
+   Add this to your booking.css file
+   ==================================== */
+    /* Fix 1: Ensure parent containers don't hide overflow */
+    .destination-card {
+        overflow: visible !important;
+        position: relative;
+    }
+
+    .shortcut-editor {
+        position: relative;
+        overflow: visible !important; /* CRITICAL */
+        margin-bottom: 15px;
+    }
+    /* Fix 2: Location input group positioning */
+    .location-input-group {
+        position: relative;
+        z-index: 1;
+        margin-bottom: 10px;
+    }
+    /* Fix 3: Autocomplete dropdown with VERY HIGH z-index */
+    .autocomplete-dropdown {
+        position: absolute !important;
+        top: 100% !important;
+        left: 0 !important;
+        right: 0 !important;
+        background: white !important;
+        border: 1px solid #ddd;
+        border-radius: 8px;
+        margin-top: 5px;
+        max-height: 250px;
+        overflow-y: auto;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+        z-index: 99999 !important; /* VERY HIGH - must be above everything */
+        display: block !important; /* Force display */
+    }
+    /* Fix 4: Autocomplete items */
+    .autocomplete-item {
+        padding: 12px 15px;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        transition: background-color 0.2s ease;
+        background: white;
+        position: relative;
+        z-index: 100000;
+    }
+
+        .autocomplete-item:hover {
+            background-color: #f0f0f0 !important;
+        }
+
+    .autocomplete-item-icon {
+        font-size: 16px;
+        flex-shrink: 0;
+    }
+
+    .autocomplete-item-text {
+        flex: 1;
+        font-size: 14px;
+        color: #333;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    /* Fix 5: Ensure shortcut editor inputs don't have z-index conflicts */
+    .shortcut-editor .location-input-group {
+        position: relative;
+        z-index: 10; /* Higher than parent */
+    }
+
+    .shortcut-editor .location-input {
+        width: 100%;
+        padding: 12px 15px;
+        border: 1px solid #ced4da;
+        border-radius: 8px;
+        font-size: 15px;
+        transition: all 0.3s ease;
+        position: relative;
+        z-index: 1;
+        background: white;
+    }
+
+        .shortcut-editor .location-input:focus {
+            outline: none;
+            border-color: #80bdff;
+            box-shadow: 0 0 0 0.2rem rgba(0, 123, 255, 0.25);
+            z-index: 2;
+        }
+    /* Fix 6: Make sure dropdown is above any modals or overlays */
+    .autocomplete-dropdown {
+        z-index: 999999 !important; /* Even higher if needed */
+    }
+    /* Fix 7: Ensure no parent has isolation that would trap z-index */
+    .booking-content,
+    .booking-page,
+    body {
+        /* Don't add "isolation: isolate" - it traps z-index */
+    }
+    /* Fix 8: Force visibility */
+    .autocomplete-dropdown[style*="display: none"] {
+        display: block !important;
+    }
+    /* Fix 9: Better scrollbar for dropdown */
+    .autocomplete-dropdown::-webkit-scrollbar {
+        width: 8px;
+    }
+
+    .autocomplete-dropdown::-webkit-scrollbar-track {
+        background: #f1f1f1;
+        border-radius: 4px;
+    }
+
+    .autocomplete-dropdown::-webkit-scrollbar-thumb {
+        background: #888;
+        border-radius: 4px;
+    }
+
+        .autocomplete-dropdown::-webkit-scrollbar-thumb:hover {
+            background: #555;
+        }
+    /* Fix 10: Mobile responsiveness */
+    @media (max-width: 768px) {
+        .autocomplete-dropdown {
+            max-height: 200px;
+            font-size: 14px;
+        }
+
+        .autocomplete-item {
+            padding: 10px 12px;
+        }
+    }
+    /* ====================================
+   DEBUG STYLES (Remove after fixing)
+   ==================================== */
+    /* Uncomment these to visualize z-index layers */
+    /*
+.destination-card {
+    border: 2px solid blue !important;
+}
+
+.shortcut-editor {
+    border: 2px solid green !important;
+}
+
+.location-input-group {
+    border: 2px solid orange !important;
+}
+
+.autocomplete-dropdown {
+    border: 3px solid red !important;
+    background: yellow !important;
+}
+*/
+    /* ====================================
+   ADDITIONAL HELPERS
+   ==================================== */
+    /* Ensure dropdown appears even if JavaScript fails */
+    .location-input-group:focus-within .autocomplete-dropdown {
+        display: block !important;
+        visibility: visible !important;
+        opacity: 1 !important;
+    }
+    /* Smooth animation when dropdown appears */
+    .autocomplete-dropdown {
+        animation: slideDown 0.2s ease;
+    }
+
+    @keyframes slideDown {
+        from {
+            opacity: 0;
+            transform: translateY(-10px);
+        }
+
+        to {
+            opacity: 1;
+            transform: translateY(0);
+        }
+    }
+    /* Prevent text selection while clicking items */
+    .autocomplete-item {
+        user-select: none;
+        -webkit-user-select: none;
+        -moz-user-select: none;
+        -ms-user-select: none;
+    }
+        /* Active/selected state */
+        .autocomplete-item:active {
+            background-color: #e0e0e0 !important;
+        }
+        /* Focus state for keyboard navigation */
+        .autocomplete-item:focus {
+            background-color: #e8f4f8 !important;
+            outline: 2px solid #0d6efd;
+            outline-offset: -2px;
+        }
+    /* =====================================================
+   CRITICAL FIX: Add this to your booking.css file
+   Fixes autocomplete dropdown not showing
+   ===================================================== */
+    /* Fix 1: Ensure parent containers allow overflow */
+    .booking-page {
+        overflow: visible !important;
+    }
+
+    .booking-content {
+        overflow: visible !important;
+    }
+
+    .destination-card {
+        overflow: visible !important;
+        position: relative;
+    }
+
+    .shortcut-editor {
+        overflow: visible !important;
+        position: relative;
+        margin-bottom: 20px;
+    }
+    /* Fix 2: Input group positioning */
+    .location-input-group {
+        position: relative !important;
+        z-index: 10;
+        margin-bottom: 15px;
+    }
+    /* Fix 3: CRITICAL - Autocomplete dropdown visibility */
+    .autocomplete-dropdown {
+        /* Positioning */
+        position: absolute !important;
+        top: calc(100% + 5px) !important;
+        left: 0 !important;
+        right: 0 !important;
+        /* Appearance */
+        background: white !important;
+        border: 2px solid #0d6efd !important; /* Blue border for visibility */
+        border-radius: 8px !important;
+        /* Size */
+        max-height: 300px !important;
+        min-height: 50px !important;
+        /* Scroll */
+        overflow-y: auto !important;
+        overflow-x: hidden !important;
+        /* Shadow */
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3) !important;
+        /* MOST IMPORTANT: Z-index */
+        z-index: 999999 !important;
+        /* Force display */
+        display: block !important;
+        visibility: visible !important;
+        opacity: 1 !important;
+    }
+    /* Fix 4: Autocomplete items */
+    .autocomplete-item {
+        padding: 14px 16px !important;
+        cursor: pointer !important;
+        display: flex !important;
+        align-items: center !important;
+        gap: 12px !important;
+        background: white !important;
+        border-bottom: 1px solid #f0f0f0 !important;
+        transition: background-color 0.15s ease !important;
+    }
+
+        .autocomplete-item:last-child {
+            border-bottom: none !important;
+        }
+
+        .autocomplete-item:hover {
+            background-color: #e8f4f8 !important;
+        }
+
+    .autocomplete-item-icon {
+        font-size: 18px;
+        flex-shrink: 0;
+    }
+
+    .autocomplete-item-text {
+        flex: 1;
+        font-size: 15px;
+        color: #212529;
+        line-height: 1.4;
+    }
+    /* Fix 5: Scrollbar styling */
+    .autocomplete-dropdown::-webkit-scrollbar {
+        width: 10px;
+    }
+
+    .autocomplete-dropdown::-webkit-scrollbar-track {
+        background: #f1f1f1;
+        border-radius: 0 8px 8px 0;
+    }
+
+    .autocomplete-dropdown::-webkit-scrollbar-thumb {
+        background: #888;
+        border-radius: 5px;
+    }
+
+        .autocomplete-dropdown::-webkit-scrollbar-thumb:hover {
+            background: #555;
+        }
+    /* Fix 6: Ensure no parent has transform that creates stacking context */
+    .container {
+        transform: none !important;
+    }
+
+    .row {
+        transform: none !important;
+    }
+
+    .col-lg-6 {
+        transform: none !important;
+    }
+    /* Fix 7: Animation for dropdown appearance */
+    .autocomplete-dropdown {
+        animation: slideDown 0.2s ease-out;
+    }
+
+    @keyframes slideDown {
+        from {
+            opacity: 0;
+            transform: translateY(-10px);
+        }
+
+        to {
+            opacity: 1;
+            transform: translateY(0);
+        }
+    }
+    /* Fix 8: Mobile responsiveness */
+    @media (max-width: 768px) {
+        .autocomplete-dropdown {
+            max-height: 250px !important;
+            font-size: 14px;
+        }
+
+        .autocomplete-item {
+            padding: 12px 14px !important;
+        }
+    }
+    /* =====================================================
+   DEBUGGING STYLES (Remove after fixing)
+   Uncomment these to see if dropdown is rendering
+   ===================================================== */
+    /*
+.autocomplete-dropdown {
+    background: yellow !important;
+    border: 5px solid red !important;
+    min-height: 100px !important;
+}
+
+.autocomplete-item {
+    background: lightgreen !important;
+    border: 2px solid blue !important;
+}
+*/
+    /* =====================================================
+   END OF CRITICAL FIX
+   ===================================================== */
+

@@ -1,0 +1,344 @@
+﻿@page "/group-fleet"
+@rendermode InteractiveServer
+@using Microsoft.AspNetCore.Authorization
+@using RideNow.Domain
+@using RideNow.Data
+@using RideNow.Services
+@using Microsoft.EntityFrameworkCore
+@using System.Security.Claims
+@using Microsoft.AspNetCore.WebUtilities
+
+@attribute [Authorize(Roles = "Customer")]
+@inject IDbContextFactory<RideNowContext> DbFactory
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager NavigationManager
+@inject LocationService LocationService
+
+<link href="css/booking.css" rel="stylesheet" />
+
+<div class="booking-page">
+    <div class="booking-header">
+        <div class="container">
+            <div class="row align-items-center">
+                <div class="col-6">
+                    <button class="btn btn-link text-white text-decoration-none fw-bold" @onclick="GoBack">
+                        ← Edit Details
+                    </button>
+                </div>
+                <div class="col-6 text-end">
+                    <h1 class="brand-name">Confirm Fleet</h1>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="booking-content">
+        <div class="container" style="max-width: 800px;">
+
+            @if (isCalculating)
+            {
+                <div class="text-center py-5">
+                    <div class="spinner-border text-primary mb-3" style="width: 3rem; height: 3rem;"></div>
+                    <h4 class="fw-bold">Calculating Route & Prices...</h4>
+                    <p class="text-muted">Fetching distance from satellite...</p>
+                </div>
+            }
+            else
+            {
+                <div class="row">
+                    @* --- FLEET LIST --- *@
+                    <div class="col-lg-8">
+                        <div class="d-flex justify-content-between align-items-center mb-3">
+                            <div>
+                                <h4 class="mb-0 fw-bold">Suggested Convoy</h4>
+                                @if (distance > 0)
+                                {
+                                    <small class="text-muted">Trip Distance: <strong>@distance.ToString("0.0") km</strong></small>
+                                }
+                            </div>
+                            <button class="btn btn-sm btn-outline-primary" @onclick="AddManualVehicle">
+                                <i class="bi bi-plus-lg"></i> Add Vehicle
+                            </button>
+                        </div>
+
+                        <div class="list-group mb-4 shadow-sm border-0 rounded-4 overflow-hidden">
+                            @for (int i = 0; i < groupVehicles.Count; i++)
+                            {
+                                var index = i;
+                                var car = groupVehicles[i];
+
+                                <div class="list-group-item p-4 d-flex align-items-center justify-content-between border-bottom">
+                                    <div class="d-flex align-items-center gap-3">
+                                        <div class="fs-1 bg-light rounded-circle p-2" style="width: 60px; height: 60px; display: flex; align-items: center; justify-content: center;">
+                                            @car.Icon
+                                        </div>
+                                        <div>
+                                            <h5 class="fw-bold mb-0">@car.Name</h5>
+                                            <div class="text-muted small">@car.Description • Vehicle #@(index + 1)</div>
+                                        </div>
+                                    </div>
+                                    <div class="text-end">
+                                        <div class="fw-bold fs-5 text-dark">$@car.Price.ToString("0.00")</div>
+                                        <div class="btn-group btn-group-sm mt-2">
+                                            <button class="btn btn-outline-secondary" @onclick="() => ToggleType(index)">Swap</button>
+                                            <button class="btn btn-outline-danger" @onclick="() => RemoveVehicle(index)"><i class="bi bi-x"></i></button>
+                                        </div>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    </div>
+
+                    @* --- SUMMARY & CONFIRM --- *@
+                    <div class="col-lg-4">
+                        <div class="card shadow-sm border-0 sticky-top" style="top: 20px;">
+                            <div class="card-body p-4">
+                                <h5 class="card-title fw-bold mb-3">Booking Summary</h5>
+
+                                <div class="mb-3">
+                                    <div class="text-muted small text-uppercase fw-bold">From</div>
+                                    <div class="text-truncate" title="@PickupLocation">@PickupLocation</div>
+                                </div>
+                                <div class="mb-3">
+                                    <div class="text-muted small text-uppercase fw-bold">To</div>
+                                    <div class="text-truncate" title="@DropoffLocation">@DropoffLocation</div>
+                                </div>
+                                <div class="mb-3">
+                                    <div class="text-muted small text-uppercase fw-bold">Passengers</div>
+                                    <div>@PassengerCount People</div>
+                                </div>
+
+                                <hr />
+
+                                <div class="d-flex justify-content-between align-items-center mb-3">
+                                    <span class="text-muted">Vehicles</span>
+                                    <span class="fw-bold">@groupVehicles.Count</span>
+                                </div>
+                                <div class="d-flex justify-content-between align-items-center mb-4">
+                                    <span class="fs-5 fw-bold">Total</span>
+                                    <span class="fs-4 fw-bold text-primary">$@groupVehicles.Sum(v => v.Price).ToString("0.00")</span>
+                                </div>
+
+                                <button class="btn btn-primary w-100 py-3 fw-bold shadow-sm"
+                                        @onclick="ConfirmGroupBooking"
+                                        disabled="@isConfirming">
+                                    @(isConfirming ? "Processing..." : "Confirm Convoy")
+                                </button>
+
+                                @if (!string.IsNullOrEmpty(errorMessage))
+                                {
+                                    <div class="alert alert-danger mt-3 small">@errorMessage</div>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    // --- QUERY PARAMETERS ---
+    [SupplyParameterFromQuery(Name = "pickup")] public string PickupLocation { get; set; } = "";
+    [SupplyParameterFromQuery(Name = "dropoff")] public string DropoffLocation { get; set; } = "";
+    [SupplyParameterFromQuery(Name = "pax")] public int PassengerCount { get; set; } = 1;
+
+    // --- STATE ---
+    private bool isCalculating = true;
+    private bool isConfirming = false;
+    private string errorMessage = "";
+    private string? userId;
+    private double distance = 0; // The real calculated distance
+
+    private List<VehicleOption> groupVehicles = new();
+
+    // Base prices calculated dynamically
+    private decimal stdPrice;
+    private decimal vanPrice;
+
+    public class VehicleOption
+    {
+        public string Type { get; set; } = "";
+        public string Name { get; set; } = "";
+        public string Icon { get; set; } = "";
+        public string Description { get; set; } = "";
+        public decimal Price { get; set; }
+        public int Capacity { get; set; } // Added capacity to logic
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        userId = authState.User.FindFirst(c => c.Type == ClaimTypes.NameIdentifier)?.Value;
+
+        if (string.IsNullOrEmpty(PickupLocation) || string.IsNullOrEmpty(DropoffLocation))
+        {
+            NavigationManager.NavigateTo("/group-booking");
+            return;
+        }
+
+        await CalculateRouteAndPrices();
+    }
+
+    private void GoBack()
+    {
+        NavigationManager.NavigateTo("/group-booking");
+    }
+
+    private async Task CalculateRouteAndPrices()
+    {
+        isCalculating = true;
+        StateHasChanged(); // Force UI to show spinner immediately
+
+        try
+        {
+            // 1. Get Coordinates for Pickup
+            var pickupCoords = await LocationService.GeocodeAddressAsync(PickupLocation);
+
+            // 2. Get Coordinates for Dropoff
+            var dropoffCoords = await LocationService.GeocodeAddressAsync(DropoffLocation);
+
+            // 3. Calculate Route (Distance)
+            if (pickupCoords != null && dropoffCoords != null)
+            {
+                var route = await LocationService.CalculateRouteAsync(pickupCoords, dropoffCoords);
+                // Ensure we have a valid distance, fallback to 5km if API returns 0 (e.g. same location)
+                distance = (route != null && route.DistanceKm > 0) ? route.DistanceKm : 5.0;
+            }
+            else
+            {
+                // Fallback if geocoding fails completely
+                distance = 10.0;
+            }
+
+            // 4. Set Price based on Real Distance
+            decimal baseRate = 5.00m;
+            decimal perKm = 1.20m;
+
+            // Standard Car Price Formula
+            stdPrice = baseRate + (decimal)distance * perKm;
+
+            // Van Price Formula (More expensive base + higher per/km)
+            vanPrice = (baseRate * 2m) + (decimal)distance * (perKm * 1.8m);
+
+            // 5. Generate Initial Fleet based on Pax
+            GenerateFleet();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = "Error calculating route: " + ex.Message;
+            // Set defaults so the page doesn't crash
+            distance = 5.0;
+            stdPrice = 15.00m;
+            vanPrice = 25.00m;
+            GenerateFleet();
+        }
+        finally
+        {
+            isCalculating = false;
+            StateHasChanged();
+        }
+    }
+
+    private void GenerateFleet()
+    {
+        groupVehicles.Clear();
+        int remainingPax = PassengerCount;
+
+        // Logic: Fill Vans (6) first
+        int vans = remainingPax / 6;
+        int remainder = remainingPax % 6;
+
+        for (int i = 0; i < vans; i++) AddVehicle("Van");
+
+        if (remainder > 0)
+        {
+            // If 4 or less remain, use a Standard car. If 5 or 6, use another Van.
+            if (remainder <= 4) AddVehicle("Standard");
+            else AddVehicle("Van");
+        }
+    }
+
+    private void AddVehicle(string type)
+    {
+        if (type == "Van")
+            groupVehicles.Add(new VehicleOption { Type = "Van", Name = "Van", Icon = "🚐", Description = "6 Seats", Capacity = 6, Price = vanPrice });
+        else
+            groupVehicles.Add(new VehicleOption { Type = "Standard", Name = "Standard", Icon = "🚗", Description = "4 Seats", Capacity = 4, Price = stdPrice });
+    }
+
+    private void AddManualVehicle() => AddVehicle("Standard");
+
+    private void RemoveVehicle(int index)
+    {
+        if (groupVehicles.Count > 1) groupVehicles.RemoveAt(index);
+    }
+
+    private void ToggleType(int index)
+    {
+        var car = groupVehicles[index];
+        if (car.Type == "Standard")
+        {
+            // Upgrade to Van
+            car.Type = "Van";
+            car.Name = "Van";
+            car.Icon = "🚐";
+            car.Description = "6 Seats";
+            car.Price = vanPrice;
+            car.Capacity = 6;
+        }
+        else
+        {
+            // Downgrade to Standard
+            car.Type = "Standard";
+            car.Name = "Standard";
+            car.Icon = "🚗";
+            car.Description = "4 Seats";
+            car.Price = stdPrice;
+            car.Capacity = 4;
+        }
+    }
+
+    private async Task ConfirmGroupBooking()
+    {
+        if (string.IsNullOrEmpty(userId))
+        {
+            errorMessage = "User not logged in."; return;
+        }
+
+        isConfirming = true;
+
+        try
+        {
+            using var context = DbFactory.CreateDbContext();
+            string groupId = Guid.NewGuid().ToString().Substring(0, 8).ToUpper();
+
+            var rides = new List<RideRequest>();
+            foreach (var v in groupVehicles)
+            {
+                rides.Add(new RideRequest
+                {
+                    CustomerId = userId,
+                    PickupLocation = PickupLocation,
+                    DropoffLocation = DropoffLocation,
+                    RequestedCarType = v.Type,
+                    Price = v.Price,
+                    Status = "PendingDispatch",
+                    RequestTime = DateTime.UtcNow,
+                    GroupBookingId = groupId
+                });
+            }
+
+            context.RideRequests.AddRange(rides);
+            await context.SaveChangesAsync();
+
+            NavigationManager.NavigateTo($"/group-tracking/{groupId}");
+        }
+        catch (Exception ex)
+        {
+            errorMessage = "Error: " + ex.Message;
+            isConfirming = false;
+        }
+    }
+}

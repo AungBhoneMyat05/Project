@@ -1,0 +1,124 @@
+﻿@page "/driverdetails/edit"
+@using Microsoft.EntityFrameworkCore
+@using RideNow.Domain
+@inject IDbContextFactory<RideNow.Data.RideNowContext> DbFactory
+@inject NavigationManager NavigationManager
+
+<PageTitle>Edit</PageTitle>
+
+<h1>Edit</h1>
+
+<h2>DriverDetails</h2>
+<hr />
+@if (DriverDetails is null)
+{
+    <p><em>Loading...</em></p>
+}
+else
+{
+    <div class="row">
+        <div class="col-md-4">
+            <EditForm method="post" Model="DriverDetails" OnValidSubmit="UpdateDriverDetails" FormName="edit" Enhance>
+                <DataAnnotationsValidator />
+                <ValidationSummary role="alert"/>
+                <input type="hidden" name="DriverDetails.Id" value="@DriverDetails.Id" />
+                <div class="mb-3">
+                    <label for="licensenumber" class="form-label">LicenseNumber:</label>
+                    <InputText id="licensenumber" @bind-Value="DriverDetails.LicenseNumber" class="form-control" />
+                    <ValidationMessage For="() => DriverDetails.LicenseNumber" class="text-danger" />
+                </div>
+                <div class="mb-3">
+                    <label for="driverstatus" class="form-label">DriverStatus:</label>
+                    <InputText id="driverstatus" @bind-Value="DriverDetails.DriverStatus" class="form-control" />
+                    <ValidationMessage For="() => DriverDetails.DriverStatus" class="text-danger" />
+                </div>
+                <div class="mb-3">
+                    <label for="userid" class="form-label">UserId:</label>
+                    <InputNumber id="userid" @bind-Value="DriverDetails.UserId" class="form-control" />
+                    <ValidationMessage For="() => DriverDetails.UserId" class="text-danger" />
+                </div>
+                <div class="mb-3">
+                    <label for="vehicleid" class="form-label">VehicleId:</label>
+                    <InputNumber id="vehicleid" @bind-Value="DriverDetails.VehicleId" class="form-control" />
+                    <ValidationMessage For="() => DriverDetails.VehicleId" class="text-danger" />
+                </div>
+                <div class="mb-3">
+                    <label for="datecreated" class="form-label">DateCreated:</label>
+                    <InputDate id="datecreated" @bind-Value="DriverDetails.DateCreated" class="form-control" />
+                    <ValidationMessage For="() => DriverDetails.DateCreated" class="text-danger" />
+                </div>
+                <div class="mb-3">
+                    <label for="dateupdated" class="form-label">DateUpdated:</label>
+                    <InputDate id="dateupdated" @bind-Value="DriverDetails.DateUpdated" class="form-control" />
+                    <ValidationMessage For="() => DriverDetails.DateUpdated" class="text-danger" />
+                </div>
+                <div class="mb-3">
+                    <label for="createdby" class="form-label">CreatedBy:</label>
+                    <InputText id="createdby" @bind-Value="DriverDetails.CreatedBy" class="form-control" />
+                    <ValidationMessage For="() => DriverDetails.CreatedBy" class="text-danger" />
+                </div>
+                <div class="mb-3">
+                    <label for="updatedby" class="form-label">UpdatedBy:</label>
+                    <InputText id="updatedby" @bind-Value="DriverDetails.UpdatedBy" class="form-control" />
+                    <ValidationMessage For="() => DriverDetails.UpdatedBy" class="text-danger" />
+                </div>
+                <button type="submit" class="btn btn-primary">Save</button>
+            </EditForm>
+        </div>
+    </div>
+}
+
+<div>
+    <a href="/driverdetails">Back to List</a>
+</div>
+
+@code {
+    [SupplyParameterFromQuery]
+    private int Id { get; set; }
+
+    [SupplyParameterFromForm]
+    private DriverDetails? DriverDetails { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        using var context = DbFactory.CreateDbContext();
+        DriverDetails ??= await context.DriverDetails.FirstOrDefaultAsync(m => m.Id == Id);
+
+        if (DriverDetails is null)
+        {
+            NavigationManager.NavigateTo("notfound");
+        }
+    }
+
+    // To protect from overposting attacks, enable the specific properties you want to bind to.
+    // For more information, see https://learn.microsoft.com/aspnet/core/blazor/forms/#mitigate-overposting-attacks.
+    private async Task UpdateDriverDetails()
+    {
+        using var context = DbFactory.CreateDbContext();
+        context.Attach(DriverDetails!).State = EntityState.Modified;
+
+        try
+        {
+            await context.SaveChangesAsync();
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            if (!DriverDetailsExists(DriverDetails!.Id))
+            {
+                NavigationManager.NavigateTo("notfound");
+            }
+            else
+            {
+                throw;
+            }
+        }
+
+        NavigationManager.NavigateTo("/driverdetails");
+    }
+
+    private bool DriverDetailsExists(int id)
+    {
+        using var context = DbFactory.CreateDbContext();
+        return context.DriverDetails.Any(e => e.Id == id);
+    }
+}

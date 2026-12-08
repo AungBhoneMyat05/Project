@@ -1,0 +1,83 @@
+﻿@page "/driverdetails/delete"
+@using Microsoft.EntityFrameworkCore
+@using RideNow.Domain
+@inject IDbContextFactory<RideNow.Data.RideNowContext> DbFactory
+@inject NavigationManager NavigationManager
+
+<PageTitle>Delete</PageTitle>
+
+<h1>Delete</h1>
+
+<p>Are you sure you want to delete this?</p>
+<div>
+    <h2>DriverDetails</h2>
+    <hr />
+    @if (driverdetails is null)
+    {
+        <p><em>Loading...</em></p>
+    }
+    else {
+        <dl class="row">
+            <dt class="col-sm-2">LicenseNumber</dt>
+            <dd class="col-sm-10">@driverdetails.LicenseNumber</dd>
+        </dl>
+        <dl class="row">
+            <dt class="col-sm-2">DriverStatus</dt>
+            <dd class="col-sm-10">@driverdetails.DriverStatus</dd>
+        </dl>
+        <dl class="row">
+            <dt class="col-sm-2">UserId</dt>
+            <dd class="col-sm-10">@driverdetails.UserId</dd>
+        </dl>
+        <dl class="row">
+            <dt class="col-sm-2">VehicleId</dt>
+            <dd class="col-sm-10">@driverdetails.VehicleId</dd>
+        </dl>
+        <dl class="row">
+            <dt class="col-sm-2">DateCreated</dt>
+            <dd class="col-sm-10">@driverdetails.DateCreated</dd>
+        </dl>
+        <dl class="row">
+            <dt class="col-sm-2">DateUpdated</dt>
+            <dd class="col-sm-10">@driverdetails.DateUpdated</dd>
+        </dl>
+        <dl class="row">
+            <dt class="col-sm-2">CreatedBy</dt>
+            <dd class="col-sm-10">@driverdetails.CreatedBy</dd>
+        </dl>
+        <dl class="row">
+            <dt class="col-sm-2">UpdatedBy</dt>
+            <dd class="col-sm-10">@driverdetails.UpdatedBy</dd>
+        </dl>
+        <EditForm method="post" Model="driverdetails" OnValidSubmit="DeleteDriverDetails" FormName="delete" Enhance>
+            <button type="submit" class="btn btn-danger" disabled="@(driverdetails is null)">Delete</button> |
+            <a href="/driverdetails">Back to List</a>
+        </EditForm>
+    }
+</div>
+
+@code {
+    private DriverDetails? driverdetails;
+
+    [SupplyParameterFromQuery]
+    private int Id { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        using var context = DbFactory.CreateDbContext();
+        driverdetails = await context.DriverDetails.FirstOrDefaultAsync(m => m.Id == Id);
+
+        if (driverdetails is null)
+        {
+            NavigationManager.NavigateTo("notfound");
+        }
+    }
+
+    private async Task DeleteDriverDetails()
+    {
+        using var context = DbFactory.CreateDbContext();
+        context.DriverDetails.Remove(driverdetails!);
+        await context.SaveChangesAsync();
+        NavigationManager.NavigateTo("/driverdetails");
+    }
+}

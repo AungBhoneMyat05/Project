@@ -1,0 +1,349 @@
+@page "/select-vehicle"
+@rendermode InteractiveServer
+@using Microsoft.AspNetCore.Authorization
+@using RideNow.Domain
+@using RideNow.Data
+@using RideNow.Services
+@using Microsoft.EntityFrameworkCore
+@using System.Security.Claims
+
+@* --- CONFIGURATION & SECURITY --- *@
+@* Ensures only logged-in Customers can access this page *@
+@attribute [Authorize(Roles = "Customer")]
+@inject RideNowContext DbContext
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager NavigationManager
+@inject LocationService LocationService
+
+<link href="css/booking.css" rel="stylesheet" />
+
+<div class="vehicle-selection-page">
+    @* --- HEADER SECTION --- *@
+    @* Navigation back to the booking input page *@
+    <div class="booking-header">
+        <div class="container">
+            <div class="row align-items-center">
+                <div class="col-6"><a href="/book-ride" class="back-button">← Back</a></div>
+                <div class="col-6 text-end"><h1 class="brand-name">RideNow.com</h1></div>
+            </div>
+        </div>
+    </div>
+
+    <div class="booking-content">
+        <div class="container">
+
+            @* --- ROUTE SUMMARY CARD --- *@
+            @* Displays the resolved addresses, distance, and estimated duration *@
+            <div class="route-summary-card">
+                <div class="route-locations">
+                    <div class="route-point">
+                        <div class="route-label">📍 Pickup</div>
+                        <div class="route-address">@pickupAddress</div>
+                    </div>
+                    <div class="route-arrow">→</div>
+                    <div class="route-point">
+                        <div class="route-label">🎯 Dropoff</div>
+                        <div class="route-address">@dropoffAddress</div>
+                    </div>
+                </div>
+                @* Only show stats if calculation is complete *@
+                @if (routeCalculated)
+                {
+                    <div class="route-details">
+                        <div class="route-detail-item"><span>📏 @distance.ToString("0.1") km</span></div>
+                        <div class="route-detail-item"><span>⏱️ ~@Math.Round(duration) min</span></div>
+                    </div>
+                }
+            </div>
+
+            @* --- LOADING STATE --- *@
+            @if (isCalculating)
+            {
+                <div class="calculating-state">
+                    <div class="calculating-spinner"></div>
+                    <div class="calculating-text">Calculating best fleet...</div>
+                </div>
+            }
+            else if (routeCalculated)
+            {
+                @* --- LOGIC BRANCH: LARGE GROUP (> 6 Passengers) --- *@
+                @* If too many people for one car, show the calculated convoy list instead of single selection *@
+                @if (passengerCount > 6)
+                {
+                    <div class="vehicles-section">
+                        <h2 class="vehicles-title">Suggested Convoy</h2>
+                        <div class="alert alert-info">
+                            For <strong>@passengerCount passengers</strong>, we split into <strong>@groupVehicles.Count</strong> vehicles.
+                        </div>
+
+                        @* List of vehicles in the convoy *@
+                        <div class="list-group mb-3">
+                            @foreach (var car in groupVehicles)
+                            {
+                                <div class="list-group-item d-flex justify-content-between align-items-center">
+                                    <div class="d-flex align-items-center">
+                                        <span class="fs-2 me-3">@car.Icon</span>
+                                        <div>
+                                            <strong>@car.Name</strong>
+                                            <div class="text-muted small">@car.Description</div>
+                                        </div>
+                                    </div>
+                                    <div class="text-end">
+                                        <div class="fw-bold">$@car.Price.ToString("0.00")</div>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+
+                        @* Group Booking Confirmation *@
+                        <div class="confirm-booking-section">
+                            <div class="container">
+                                <div class="booking-summary">
+                                    <span class="booking-summary-label">Total Fleet Fare:</span>
+                                    <span class="booking-summary-value">$@groupVehicles.Sum(v => v.Price).ToString("0.00")</span>
+                                </div>
+                                <button class="confirm-booking-button" @onclick="ConfirmGroupBooking" disabled="@isConfirming">
+                                    @(isConfirming ? "⏳ Allocating..." : "Confirm & Find Drivers →")
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                }
+                @* --- LOGIC BRANCH: SINGLE RIDE (<= 6 Passengers) --- *@
+                else
+                {
+                    <div class="vehicles-section">
+                        <h2 class="vehicles-title">Choose Your Ride</h2>
+                        <div class="vehicles-grid">
+                            @* Loop through available vehicle types (Standard, Premium, Van) *@
+                            @foreach (var vehicle in vehicles)
+                            {
+                                @* Ensure vehicle has enough seats *@
+                                @if (vehicle.Capacity >= passengerCount)
+                                {
+                                    <div class="vehicle-card @(selectedVehicle == vehicle.Type ? "selected" : "")"
+                                         @onclick="() => ChooseVehicle(vehicle)">
+                                        <div class="vehicle-icon">@vehicle.Icon</div>
+                                        <h3 class="vehicle-name">@vehicle.Name</h3>
+                                        <p class="vehicle-description">@vehicle.Description</p>
+                                        <div class="vehicle-pricing">
+                                            <div class="vehicle-price">$@vehicle.Price.ToString("0.00")</div>
+                                        </div>
+                                    </div>
+                                }
+                            }
+                        </div>
+                    </div>
+
+                    @* Single Booking Confirmation Footer *@
+                    @if (!string.IsNullOrEmpty(selectedVehicle))
+                    {
+                        <div class="confirm-booking-section">
+                            <div class="container">
+                                <div class="booking-summary">
+                                    <span class="booking-summary-label">Total Fare:</span>
+                                    <span class="booking-summary-value">$@vehicles.FirstOrDefault(v => v.Type == selectedVehicle)?.Price.ToString("0.00")</span>
+                                </div>
+                                <button class="confirm-booking-button" @onclick="ConfirmSingleBooking" disabled="@isConfirming">
+                                    @(isConfirming ? "⏳ Booking..." : "Confirm & Find Driver →")
+                                </button>
+                            </div>
+                        </div>
+                    }
+                }
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    // UI State Variables
+    private string pickupAddress = "";
+    private string dropoffAddress = "";
+    private double distance = 0;
+    private double duration = 0;
+    private int passengerCount = 1;
+
+    private bool isCalculating = true;
+    private bool routeCalculated = false;
+    private bool isConfirming = false;
+    private string errorMessage = "";
+    private string selectedVehicle = "";
+    private string? userId;
+
+    // Data Containers
+    private List<VehicleOption> vehicles = new();
+    private List<VehicleOption> groupVehicles = new();
+
+    public class VehicleOption
+    {
+        public string Type { get; set; } = "";
+        public string Name { get; set; } = "";
+        public string Icon { get; set; } = "";
+        public string Description { get; set; } = "";
+        public int Capacity { get; set; }
+        public decimal Price { get; set; }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        // 1. Get Current User Identity
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        userId = authState.User.FindFirst(c => c.Type == ClaimTypes.NameIdentifier)?.Value;
+
+        // 2. Parse URL parameters for Pickup/Dropoff
+        var uri = NavigationManager.ToAbsoluteUri(NavigationManager.Uri);
+        var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(uri.Query);
+        if (query.TryGetValue("pickup", out var p)) pickupAddress = p;
+        if (query.TryGetValue("dropoff", out var d)) dropoffAddress = d;
+
+        // 3. Trigger Route Calculation
+        await CalculateRoutesAndFares();
+    }
+
+    // --- MAIN LOGIC: CALCULATE DISTANCE AND PRICES ---
+    private async Task CalculateRoutesAndFares()
+    {
+        isCalculating = true;
+        StateHasChanged();
+
+        try
+        {
+            // 1. Geocode Addresses to Coordinates
+            var pickupCoords = await LocationService.GeocodeAddressAsync(pickupAddress);
+            var dropoffCoords = await LocationService.GeocodeAddressAsync(dropoffAddress);
+
+            if (pickupCoords != null && dropoffCoords != null)
+            {
+                // 2. Calculate Distance via API
+                var route = await LocationService.CalculateRouteAsync(pickupCoords, dropoffCoords);
+                distance = (route != null && route.DistanceKm > 0) ? route.DistanceKm : 5.5; // Fallback if API returns 0
+                duration = (route != null && route.DurationMinutes > 0) ? route.DurationMinutes : 15;
+
+                // Update UI with formatted addresses from API
+                pickupAddress = pickupCoords.FormattedAddress;
+                dropoffAddress = dropoffCoords.FormattedAddress;
+            }
+            else
+            {
+                // Fallback for manual testing/invalid API keys
+                distance = 5.0; duration = 12;
+            }
+
+            // 3. Calculate Prices based on Distance
+            decimal baseRate = 5.00m;
+            decimal perKm = 1.20m;
+
+            vehicles = new List<VehicleOption>
+            {
+                // Standard Logic
+                new VehicleOption { Type = "Standard", Name = "Standard", Icon = "🚗", Description = "4 Seats", Capacity = 4, Price = baseRate + (decimal)distance * perKm },
+                // Premium Logic (1.5x Multiplier)
+                new VehicleOption { Type = "Premium", Name = "Premium", Icon = "🏎️", Description = "4 Seats (Lux)", Capacity = 4, Price = (baseRate * 1.5m) + (decimal)distance * (perKm * 1.5m) },
+                // Van Logic (2x Base, 1.8x Km)
+                new VehicleOption { Type = "Van", Name = "Van", Icon = "🚐", Description = "6 Seats", Capacity = 6, Price = (baseRate * 2m) + (decimal)distance * (perKm * 1.8m) }
+            };
+
+            // 4. Update Group Fleet if necessary
+            RecalculateFleet();
+            routeCalculated = true;
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error: {ex.Message}";
+        }
+        finally
+        {
+            isCalculating = false;
+            StateHasChanged();
+        }
+    }
+
+    // --- FLEET SPLITTING LOGIC (For Large Groups) ---
+    private void RecalculateFleet()
+    {
+        if (passengerCount <= 6) return;
+
+        groupVehicles.Clear();
+        int remainingPax = passengerCount;
+        var vanPrice = vehicles.First(v => v.Type == "Van").Price;
+        var stdPrice = vehicles.First(v => v.Type == "Standard").Price;
+
+        // Algorithm: Fill Vans first (6 seats)
+        int vans = remainingPax / 6;
+        remainingPax = remainingPax % 6;
+
+        for (int i = 0; i < vans; i++) groupVehicles.Add(new VehicleOption { Type = "Van", Name = "Van", Icon = "🚐", Description = "Group Part", Price = vanPrice });
+
+        // Handle remainder
+        if (remainingPax > 0)
+        {
+            if (remainingPax <= 4) groupVehicles.Add(new VehicleOption { Type = "Standard", Name = "Standard", Icon = "🚗", Description = "Group Part", Price = stdPrice });
+            else groupVehicles.Add(new VehicleOption { Type = "Van", Name = "Van", Icon = "🚐", Description = "Group Part", Price = vanPrice });
+        }
+    }
+
+    // Sets the selected vehicle type for single rides
+    private void ChooseVehicle(VehicleOption vehicle)
+    {
+        selectedVehicle = vehicle.Type;
+        StateHasChanged();
+    }
+
+    // --- BOOKING CONFIRMATION (SINGLE) ---
+    private async Task ConfirmSingleBooking()
+    {
+        if (string.IsNullOrEmpty(selectedVehicle) || userId == null) return;
+        isConfirming = true;
+
+        var selectedVehicleData = vehicles.FirstOrDefault(v => v.Type == selectedVehicle);
+        var finalPrice = selectedVehicleData?.Price ?? 15.00m;
+
+        // Create DB Record
+        DbContext.RideRequests.Add(new RideRequest
+        {
+            CustomerId = userId,
+            PickupLocation = pickupAddress,
+            DropoffLocation = dropoffAddress,
+            RequestedCarType = selectedVehicle,
+            Price = finalPrice,
+            Status = "Pending", // 🟢 "Pending" means visible to drivers immediately
+            RequestTime = DateTime.UtcNow
+        });
+        await DbContext.SaveChangesAsync();
+
+        NavigationManager.NavigateTo("/trackingpage");
+    }
+
+    // --- BOOKING CONFIRMATION (GROUP) ---
+    private async Task ConfirmGroupBooking()
+    {
+        if (userId == null) return;
+        isConfirming = true;
+
+        // Generate a Group ID to link these rides
+        string groupId = Guid.NewGuid().ToString().Substring(0, 8).ToUpper();
+        var ridesToCreate = new List<RideRequest>();
+
+        foreach (var v in groupVehicles)
+        {
+            ridesToCreate.Add(new RideRequest
+            {
+                CustomerId = userId,
+                PickupLocation = pickupAddress,
+                DropoffLocation = dropoffAddress,
+                RequestedCarType = v.Type,
+                Price = v.Price,
+                Status = "PendingDispatch", // 🟢 "PendingDispatch" means Admin must assign drivers
+                RequestTime = DateTime.UtcNow,
+                GroupBookingId = groupId
+            });
+        }
+
+        DbContext.RideRequests.AddRange(ridesToCreate);
+        await DbContext.SaveChangesAsync();
+
+        // 🟢 Go to Group Tracking logic
+        NavigationManager.NavigateTo($"/group-tracking/{groupId}");
+    }
+}
