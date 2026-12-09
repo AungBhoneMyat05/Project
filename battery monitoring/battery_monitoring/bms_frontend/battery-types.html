@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BMS - Register Battery</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main class="dashboard-container">
+    <section class="topbar">
+      <div>
+        <h1>Register Physical Battery</h1>
+        <p id="batteryTypesUserDisplay">Add a real battery pack to the monitoring system.</p>
+      </div>
+      <button class="btn-logout" id="backToDashboard" type="button">Back to dashboard</button>
+    </section>
+
+    <section class="panel">
+      <div class="panel-heading">
+        <div><h3>Register physical battery</h3><small>Select an existing battery type and provide the pack details.</small></div>
+      </div>
+      <form id="batteryTypeForm" class="admin-user-form">
+        <input id="batteryCode" type="text" placeholder="Battery code (for example BAT-001)" required />
+        <select id="batteryModel" required>
+          <option value="">Loading battery types...</option>
+        </select>
+        <input id="batteryLocation" type="text" placeholder="Installation location" required />
+        <select id="batteryStatus" required>
+          <option value="ACTIVE">Active</option>
+          <option value="INACTIVE">Inactive</option>
+          <option value="MAINTENANCE">Maintenance</option>
+        </select>
+        <input id="commissionedDate" type="date" />
+        <button type="submit">Register physical battery</button>
+      </form>
+      <p id="batteryTypeMessage" class="admin-user-message"></p>
+    </section>
+
+    <section class="panel">
+      <div class="panel-heading"><div><h3>Registered physical batteries</h3><small>These batteries are available in the monitoring dashboard.</small></div></div>
+      <div class="table-wrapper">
+        <table>
+          <thead><tr><th>Battery code</th><th>Model</th><th>Location</th><th>Status</th><th>Commissioned</th></tr></thead>
+          <tbody id="batteryTypesBody"><tr><td colspan="5">Loading batteries...</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+  <script>
+    const apiBase = "http://127.0.0.1:8000/api/v1";
+    const token = localStorage.getItem("access_token");
+    const message = document.getElementById("batteryTypeMessage");
+    const body = document.getElementById("batteryTypesBody");
+
+    if (!token) {
+      window.location.href = "index.html";
+    }
+
+    function escapeHtml(value) {
+      const element = document.createElement("div");
+      element.textContent = String(value);
+      return element.innerHTML;
+    }
+
+    async function loadBatteryModels() {
+      const response = await fetch(`${apiBase}/models/`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (response.status === 401) {
+        localStorage.clear();
+        window.location.href = "index.html";
+        return;
+      }
+      if (!response.ok) {
+        throw new Error("Unable to load battery models.");
+      }
+      const models = await response.json();
+      const modelSelect = document.getElementById("batteryModel");
+      modelSelect.innerHTML = models.length
+        ? '<option value="">Select battery type</option>' + models.map((model) =>
+            `<option value="${model.id}">${escapeHtml(model.manufacturer)} ${escapeHtml(model.model_name)} (${escapeHtml(model.chemistry)})</option>`
+          ).join("")
+        : '<option value="">No battery types registered</option>';
+    }
+
+    async function loadBatteries() {
+      const response = await fetch(`${apiBase}/batteries/`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!response.ok) {
+        throw new Error("Unable to load registered batteries.");
+      }
+      const batteries = await response.json();
+      body.innerHTML = batteries.length
+        ? batteries.map((battery) => `
+            <tr>
+              <td>${escapeHtml(battery.battery_code)}</td>
+              <td>${escapeHtml(`${battery.model_details.manufacturer} ${battery.model_details.model_name}`)}</td>
+              <td>${escapeHtml(battery.location)}</td>
+              <td>${escapeHtml(battery.status)}</td>
+              <td>${escapeHtml(battery.commissioned_date || "—")}</td>
+            </tr>`).join("")
+        : '<tr><td colspan="5">No physical batteries registered yet.</td></tr>';
+    }
+
+    document.getElementById("batteryTypeForm").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      message.textContent = "";
+      const response = await fetch(`${apiBase}/batteries/`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          battery_code: document.getElementById("batteryCode").value.trim(),
+          model: document.getElementById("batteryModel").value,
+          location: document.getElementById("batteryLocation").value.trim(),
+          status: document.getElementById("batteryStatus").value,
+          commissioned_date: document.getElementById("commissionedDate").value || null,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        const firstError = Object.values(data)[0];
+        message.textContent = data.detail || (Array.isArray(firstError) ? firstError[0] : "Unable to register physical battery.");
+        message.className = "admin-user-message error";
+        return;
+      }
+      event.target.reset();
+      message.textContent = "Physical battery registered and added to the dashboard.";
+      message.className = "admin-user-message success";
+      await loadBatteries();
+    });
+
+    document.getElementById("backToDashboard").addEventListener("click", () => {
+      window.location.href = "dashboard.html";
+    });
+
+    Promise.all([loadBatteryModels(), loadBatteries()]).catch((error) => {
+      message.textContent = error.message;
+      message.className = "admin-user-message error";
+    });
+  </script>
+</body>
+</html>
